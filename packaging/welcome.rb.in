@@ -1,0 +1,27 @@
+class Welcome < Formula
+  desc "Configurable terminal greeting with native system and network statistics"
+  url "file://#{__dir__}/welcome-@VERSION@.tar.gz"
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  def install
+    bin.install "welcome"
+    pkgshare.install "THIRD-PARTY-NOTICES"
+  end
+
+  def caveats
+    <<~EOS
+      Configure your banner and network lookups in ~/.config/welcome/config.json.
+      If your shell aliases welcome, run #{HOMEBREW_PREFIX}/bin/welcome directly.
+    EOS
+  end
+
+  test do
+    ENV["WELCOME_OFFLINE"] = "1"
+    ENV["COLUMNS"] = "100"
+    output = shell_output(bin/"welcome")
+    assert_match "Welcome back,", output
+    assert_match "Ready when you are.", output
+    refute_match "IPv4:", output
+  end
+end

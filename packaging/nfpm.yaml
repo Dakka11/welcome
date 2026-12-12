@@ -1,0 +1,18 @@
+name: welcome
+version: ${VERSION}
+release: 1
+arch: ${TARGET_ARCH}
+platform: linux
+section: utils
+maintainer: Local administrator <root@localhost>
+description: Configurable terminal greeting with native system and network statistics
+license: LicenseRef-Proprietary
+contents:
+  - src: welcome
+    dst: /usr/bin/welcome
+    file_info:
+      mode: 0755
+  - src: THIRD-PARTY-NOTICES
+    dst: /usr/share/doc/welcome/copyright
+    file_info:
+      mode: 0644

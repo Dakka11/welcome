@@ -1,0 +1,202 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// Route every request to loopback, with certificate verification still on.
+// Preserve the original host, request path, and redirect policy.
+func localTLS(t *testing.T, serve http.HandlerFunc) *http.Client {
+	t.Helper()
+	srv := httptest.NewTLSServer(serve)
+	t.Cleanup(srv.Close)
+	tr := srv.Client().Transport.(*http.Transport).Clone()
+	tr.TLSClientConfig.ServerName = "127.0.0.1"
+	tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	}
+	t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Transport: tr, Timeout: client.Timeout, CheckRedirect: client.CheckRedirect}
+}
+
+func TestNetworkPreferences(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "config.json")
+	t.Setenv("WELCOME_CONFIG", path)
+	t.Setenv("WELCOME_GEO_CACHE", "")
+	t.Setenv("XDG_CACHE_HOME", root)
+	var requests atomic.Int32
+	c := localTLS(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.Host != "api.ipify.org" || r.TLS == nil {
+			t.Errorf("unexpected disclosure to %s", r.Host)
+		}
+		io.WriteString(w, "192.0.2.7")
+	})
+	local := []row{{key: "Local IP", text: "192.168.1.2/24"}}
+	for _, tc := range []struct {
+		settings, offline string
+		wantIP            bool
+	}{
+		{`{"enabled":false}`, "0", false},
+		{`{"enabled":true}`, "1", false},
+		{`{"ipv4":false,"ipv6":false,"location":false}`, "", false},
+		{`{"ipv6":false,"location":false,"isp":false}`, "", true},
+		{`{}`, "true", false}, // offline must not reveal cached results either
+	} {
+		t.Setenv("WELCOME_OFFLINE", tc.offline)
+		if err := os.WriteFile(path, []byte(`{"network":`+tc.settings+`}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n publicNetwork
+		n.start(cfg.Network, c)
+		got := n.rows(local)
+		if len(got) == 0 || got[0] != local[0] {
+			t.Fatalf("local address lost: %+v", got)
+		}
+		count := requests.Swap(0)
+		if tc.wantIP {
+			if count != 1 || len(got) != 2 || got[1].key != "IPv4" || got[1].text != "192.0.2.7" {
+				t.Fatalf("IPv4 only: %+v, requests=%d", got, count)
+			}
+		} else if count != 0 || len(got) != 1 {
+			t.Fatalf("disabled: %+v, requests=%d", got, count)
+		}
+	}
+}
+
+func TestPublicLookupsAndCache(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", root)
+	t.Setenv("WELCOME_GEO_CACHE", "")
+	var requests atomic.Int32
+	c := localTLS(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.TLS == nil {
+			t.Error("unencrypted request")
+		}
+		switch r.Host + r.URL.Path {
+		case "api.ipify.org/":
+			io.WriteString(w, "192.0.2.4\n")
+		case "api6.ipify.org/":
+			io.WriteString(w, "2001:db8::6")
+		case "ipwho.is/":
+			io.WriteString(w, `{"success":true,"city":"City","region":"Region","country":"Country","timezone":{"id":"UTC"}}`)
+		case "ipwho.is/192.0.2.4":
+			io.WriteString(w, `{"success":true,"connection":{"isp":"A","asn":64501}}`)
+		case "ipwho.is/2001:db8::6":
+			io.WriteString(w, `{"success":true,"connection":{"org":"B","asn":64502}}`)
+		default:
+			t.Errorf("unexpected request %s%s", r.Host, r.URL.Path)
+		}
+	})
+	cfg := networkConfig{Enabled: true, Location: true, IPv4: true, IPv6: true, ISP: true}
+	for _, wantCalls := range []int32{5, 0} {
+		var n publicNetwork
+		n.start(cfg, c)
+		rows := n.rows(nil)
+		if got := requests.Swap(0); got != wantCalls {
+			t.Fatalf("requests: got %d want %d", got, wantCalls)
+		}
+		if len(rows) != 4 || rows[0].text != "City · Region, Country · UTC · UTC+00:00" || rows[1].text != "192.0.2.4" || rows[2].text != "2001:db8::6" || rows[3].text != "v4 A AS64501 · v6 B AS64502" {
+			t.Fatalf("public rows: %+v", rows)
+		}
+	}
+	dir := filepath.Join(root, "welcome")
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("cache directory not private: %v, %v", info, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("cache file not private: %v, %v", info, err)
+		}
+	}
+	cfg.ISP = false
+	var n publicNetwork
+	n.start(cfg, c)
+	if got := n.rows(nil); len(got) != 3 || requests.Load() != 0 {
+		t.Fatalf("disabled ISP served cached data or sent a request: %+v", got)
+	}
+}
+
+func TestPublicLookupFailures(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("WELCOME_GEO_CACHE", "")
+	c := localTLS(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Host + r.URL.Path {
+		case "api.ipify.org/":
+			http.Redirect(w, r, "https://api.ipify.org/redirected", http.StatusFound)
+		case "api6.ipify.org/":
+			io.WriteString(w, "::ffff:192.0.2.4")
+		case "ipwho.is/":
+			io.WriteString(w, `{"success":true,"city":"\u001b[31m"}`)
+		default:
+			t.Errorf("followed redirect or leaked invalid address: %s", r.URL)
+		}
+	})
+	var n publicNetwork
+	n.start(networkConfig{Enabled: true, Location: true, IPv4: true, IPv6: true, ISP: true}, c)
+	got := n.rows(nil)
+	if len(got) != 3 || got[0].text != "Location unavailable" || got[1].text != "IPv4 unavailable" || got[2].text != "IPv6 unavailable" {
+		t.Fatalf("invalid response: %+v", got)
+	}
+}
+
+func TestCacheIsolation(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "custom")
+	t.Setenv("WELCOME_GEO_CACHE", path)
+	saveCache(path, "v3:A")
+	if got := (lookup{}).location(); got != "A" {
+		t.Fatal(got)
+	}
+	stale := time.Now().Add(-31 * time.Minute)
+	if err := os.Chtimes(path, stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	if cached(path) != "" {
+		t.Fatal("accepted expired cache")
+	}
+	link := filepath.Join(root, "welcome")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	saveCache(link, "replaced")
+	if data, err := os.ReadFile(path); err != nil || string(data) != "v3:A\n" {
+		t.Fatalf("modified symlink target: %q, %v", data, err)
+	}
+	t.Setenv("XDG_CACHE_HOME", root)
+	if userNetworkCache() != "" {
+		t.Fatal("unsafe cache root accepted")
+	}
+	for i := 0; i < 2; i++ {
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(root, fmt.Sprint(i)))
+		file := userNetworkCache().path("ipv4_cache")
+		if cached(file) != "" {
+			t.Fatal("read another user's cache")
+		}
+		saveCache(file, "192.0.2.1")
+		if cached(file) != "192.0.2.1" {
+			t.Fatal("cache write failed")
+		}
+	}
+}
