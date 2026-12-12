@@ -17,9 +17,38 @@ A compact view, excerpted from a 70-column terminal with color disabled:
 │  Thermal:   Nominal                                              │
 ```
 
-## Quick start
+## Install from GitHub
 
-Use Go 1.22 or newer and a GitHub account with access to this repository. The first build downloads the modules listed in [go.mod](go.mod). No C compiler is required.
+Run this as your normal user. It fetches the current `main` branch over HTTPS. No GitHub account or token is needed.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Dakka11/welcome/main/install.sh | sh
+```
+
+The [installer](install.sh) runs code from a moving branch. To inspect it first, download it with `curl -fLO https://raw.githubusercontent.com/Dakka11/welcome/main/install.sh`, review the file, then run `sh install.sh`. To build a specific revision instead, use the [manual build](#build-from-a-checkout) after checking out that revision.
+
+| System | Manager | Requirements |
+| --- | --- | --- |
+| macOS or Linux with Homebrew | `brew` | Homebrew and Git. The [formula](Formula/welcome.rb) uses Go as a build dependency. |
+| Debian or Ubuntu | `apt` | `apt-get`, curl, tar, gzip, Go, and sudo for non-root users. |
+| Fedora and compatible RPM systems | `dnf` | DNF, RPM, and the same Linux build tools. |
+| Arch Linux | `pacman` | pacman and the same Linux build tools. |
+
+On Linux, the installer checks for `apt-get`, `dnf`, `pacman`, then `brew`. To choose a manager explicitly, replace `| sh` with `| sh -s -- brew`, `| sh -s -- apt`, `| sh -s -- dnf`, or `| sh -s -- pacman`. The Linux package paths build only the host architecture (AMD64 or ARM64). They use an installed `nfpm` or build [nFPM](https://github.com/goreleaser/nfpm) v2.49.2 with Go 1.27.4 or automatic toolchain selection. Only the final package installation uses sudo. Temporary source and build files are removed on exit.
+
+For a Homebrew-only install without piping a script to the shell, register this repository as a tap and install its source formula:
+
+```sh
+brew tap dakka11/welcome https://github.com/Dakka11/welcome.git && brew install --HEAD dakka11/welcome/welcome
+```
+
+Run `WELCOME_OFFLINE=1 command welcome` to try the greeting without public lookups. **Public lookups are on by default.** See [Network and privacy](#network-and-privacy) before adding it to your shell startup file.
+
+To update Homebrew's source build, use `brew upgrade --fetch-HEAD dakka11/welcome/welcome`. For other managers, run the installer again. Remove it with `brew uninstall welcome`, `sudo apt remove welcome`, `sudo dnf remove welcome`, or `sudo pacman -R welcome`. To remove the Homebrew tap as well, run `brew untap dakka11/welcome`.
+
+## Build from a checkout
+
+Use Go 1.22 or newer. The first build downloads the modules listed in [go.mod](go.mod). No C compiler is required.
 
 ```sh
 git clone https://github.com/Dakka11/welcome.git
@@ -28,9 +57,7 @@ CGO_ENABLED=0 go build -trimpath -o welcome .
 WELCOME_OFFLINE=1 ./welcome
 ```
 
-The last command skips public network lookups. **Running `./welcome` without that override enables public lookups by default.** See [Network and privacy](#network-and-privacy) before adding it to your shell startup file.
-
-To install for your user, run `CGO_ENABLED=0 go install .` from the checkout. Add `go env GOBIN`’s output to `PATH`; if it is empty, use `$(go env GOPATH)/bin`. To install a prebuilt file with Homebrew, APT, or DNF, see [Native packages](#native-packages).
+To install for your user, run `CGO_ENABLED=0 go install .` from the checkout. Add the directory printed by `go env GOBIN` to `PATH`; if it is empty, use `$(go env GOPATH)/bin`. To install a prebuilt file with Homebrew, APT, or DNF, see [Native packages](#native-packages).
 
 ## Use it in a shell
 
@@ -121,15 +148,16 @@ The BSD and other Unix targets have been cross-compiled, not runtime-tested on t
 
 ## Native packages
 
-The repository contains [packaging recipes](packaging/), not prebuilt packages or a hosted tap. From a checkout, build only the formats you need:
+The [source installer](#install-from-github) uses the same [packaging recipes](packaging/) as local builds. No prebuilt files are committed. From a checkout, build only the formats you need:
 
 | Command | Output in `dist/` | Build requirements |
 | --- | --- | --- |
 | `make bottle` | Homebrew bottle for the build host | Go, Make, Homebrew, and no existing `welcome` keg, executable in the Homebrew prefix, or `local/welcome` tap. |
-| `make linux-packages` | Debian and RPM packages for AMD64 and ARM64 | Make and a Go toolchain capable of building the pinned nFPM version (Go 1.27.4 or newer, or automatic toolchain selection). |
+| `make linux-packages` | Debian and RPM packages for AMD64 and ARM64 | Make and the [Linux build tools](#install-from-github). |
+| `sh packaging/package.sh archlinux` | Arch package for the host architecture | The same Linux build tools. |
 | `make packages` | Both sets | Both sets of requirements. |
 
-The bottle build temporarily installs and tests the formula, bottles it, and removes the build installation. Linux packaging builds nFPM in a temporary directory. Neither installer replaces your user configuration.
+The bottle build temporarily installs and tests the formula, bottles it, and removes the build installation. Packages leave your user configuration untouched.
 
 Once the matching package is available, run **one** command from the project root. These examples use the default package version and assume a single matching bottle in `dist/`.
 

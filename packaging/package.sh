@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 
-case ${VERSION:-} in
+export VERSION="${VERSION-0.1.0}"
+case $VERSION in
     ''|*[!0-9.]*) echo 'Expected a numeric VERSION such as 0.1.0' >&2; exit 1 ;;
 esac
 umask 022
@@ -35,25 +36,45 @@ build() {
     } > "$PAYLOAD/THIRD-PARTY-NOTICES"
 }
 
-case $1 in
-    bottle)
-        build "$(go env GOHOSTOS)" "$(go env GOHOSTARCH)"
-        sh packaging/bottle.sh "$work"
-        ;;
-    linux)
-        # Build-time tool only; keep its module graph out of welcome's go.mod.
+# The release matrix and the source installer use the same package metadata.
+# A source install only needs one host architecture and one package format.
+linux_packages() {
+    arches=$1
+    shift
+    root=$PWD
+    nfpm=$(command -v nfpm || true)
+    if [ -z "$nfpm" ]; then
         GOBIN="$work" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
-        root=$PWD
-        for arch in amd64 arm64; do
-            build linux "$arch"
-            (
-                cd "$PAYLOAD"
-                for format in deb rpm; do
-                    TARGET_ARCH="$arch" "$work/nfpm" package --config "$root/packaging/nfpm.yaml" \
-                        --packager "$format" --target "$root/dist/"
-                done
-            )
-        done
+        nfpm=$work/nfpm
+    fi
+    for arch in $arches; do
+        build linux "$arch"
+        (
+            cd "$PAYLOAD"
+            for format do
+                TARGET_ARCH="$arch" "$nfpm" package --config "$root/packaging/nfpm.yaml" \
+                    --packager "$format" --target "$root/dist/"
+            done
+        )
+    done
+}
+
+case $1 in
+    bottle|stage)
+        build "$(go env GOHOSTOS)" "$(go env GOHOSTARCH)"
+        if [ "$1" = bottle ]; then
+            sh packaging/bottle.sh "$work"
+        else
+            mv "$PAYLOAD/welcome" "$PAYLOAD/THIRD-PARTY-NOTICES" dist/
+        fi
         ;;
-    *) echo 'Expected bottle or linux' >&2; exit 1 ;;
+    linux) linux_packages "amd64 arm64" deb rpm ;;
+    deb|rpm|archlinux)
+        host=$(go env GOHOSTARCH)
+        case $host in
+            amd64|arm64) linux_packages "$host" "$1" ;;
+            *) echo "Unsupported Linux package architecture: $host" >&2; exit 1 ;;
+        esac
+        ;;
+    *) echo 'Expected stage, bottle, linux, deb, rpm, or archlinux' >&2; exit 1 ;;
 esac

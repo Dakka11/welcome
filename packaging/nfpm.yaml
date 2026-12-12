@@ -6,6 +6,7 @@ platform: linux
 section: utils
 maintainer: Local administrator <root@localhost>
 description: Configurable terminal greeting with native system and network statistics
+homepage: https://github.com/Dakka11/welcome
 license: LicenseRef-Proprietary
 contents:
   - src: welcome

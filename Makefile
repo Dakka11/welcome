@@ -1,6 +1,3 @@
-VERSION ?= 0.1.0
-export VERSION
-
 .PHONY: packages bottle linux-packages
 packages: bottle linux-packages
 

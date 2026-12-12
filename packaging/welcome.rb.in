@@ -1,5 +1,6 @@
 class Welcome < Formula
   desc "Configurable terminal greeting with native system and network statistics"
+  homepage "https://github.com/Dakka11/welcome"
   url "file://#{__dir__}/welcome-@VERSION@.tar.gz"
   version "@VERSION@"
   sha256 "@SHA256@"
