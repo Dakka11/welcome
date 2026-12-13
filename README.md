@@ -2,19 +2,54 @@
 
 `welcome` prints a terminal greeting with a configurable banner, a snapshot of your machine, and a short developer quote. It runs once and exits. The Go binary includes its fonts and uses native system APIs and files instead of invoking `fastfetch`, `ps`, `date`, or other commands.
 
-A compact view, excerpted from a 70-column terminal with color disabled:
+Example of `welcome --offline --no-color --width 90` on macOS. The layout is real; the user, machine, network addresses, timestamp, and system readings are simulated.
 
 ```text
-            ▄▄▄             █                         ▀
-          ▄▀   ▀  ▄▄▄    ▄▄▄█   ▄▄▄           ▄▄▄   ▄▄▄
-          █      █▀ ▀█  █▀ ▀█  █▀  █         ▀   █    █
-          █      █   █  █   █  █▀▀▀▀         ▄▀▀▀█    █
-           ▀▄▄▄▀ ▀█▄█▀  ▀█▄██  ▀█▄▄▀    █    ▀▄▄▀█  ▄▄█▄▄
+                              ▄▄▄▄
+                              ▀▀██
+         ██      ██  ▄████▄     ██       ▄█████▄   ▄████▄   ████▄██▄   ▄████▄
+         ▀█  ██  █▀ ██▄▄▄▄██    ██      ██▀    ▀  ██▀  ▀██  ██ ██ ██  ██▄▄▄▄██
+          ██▄██▄██  ██▀▀▀▀▀▀    ██      ██        ██    ██  ██ ██ ██  ██▀▀▀▀▀▀
+          ▀██  ██▀  ▀██▄▄▄▄█    ██▄▄▄   ▀██▄▄▄▄█  ▀██▄▄██▀  ██ ██ ██  ▀██▄▄▄▄█
+           ▀▀  ▀▀     ▀▀▀▀▀      ▀▀▀▀     ▀▀▀▀▀     ▀▀▀▀    ▀▀ ▀▀ ▀▀    ▀▀▀▀▀
+                    Welcome back, demo  Monday · January 05 · 09:00
 
-│  CPU Use:                         ┌ ███░░░░░             41.2%   │
-│  Memory:                          ├ ███████░  20.5/24 GB · 85%   │
-│  Disk (/):                        └ ███████░ 753.61/926.35 GiB   │
-│  Thermal:   Nominal                                              │
+╭──────────────────────────────────────────────────────────────────────────────────────╮
+│                      ..'         demo@sample-mac                                     │
+│                  ,xNMM.          ───────────────                                     │
+│                .OMMMMo           OS:        macOS Sonoma 14.5 (23F79) ARM64          │
+│                lMM"              Host:      Mac mini (Mac14,3)                       │
+│      .;loddo:.  .olloddol;.      Kernel:    Darwin 23.5.0                            │
+│    cKMMMMMMMMMMNWMMMMMMMMMM0:    Uptime:    2 days · 3 hours · 15 minutes            │
+│  .KMMMMMMMMMMMMMMMMMMMMMMMWd.    Processes: 384 · 2048 threads                       │
+│  XMMMMMMMMMMMMMMMMMMMMMMMX.      Packages:  120 brew · 12 casks                      │
+│ ;MMMMMMMMMMMMMMMMMMMMMMMM:       Shell:     bash 5.2                                 │
+│ :MMMMMMMMMMMMMMMMMMMMMMMM:       Terminal:  Apple_Terminal 455                       │
+│ .MMMMMMMMMMMMMMMMMMMMMMMMX.      Display (Main): 3840×2160 @ 60Hz *                  │
+│  kMMMMMMMMMMMMMMMMMMMMMMMMWd.    Display (Secondary): 1920×1080 @ 60Hz               │
+│  'XMMMMMMMMMMMMMMMMMMMMMMMMMMk   WM:        Quartz Compositor 1.600.0                │
+│   'XMMMMMMMMMMMMMMMMMMMMMMMMK.   Theme:     Aqua · Dark                              │
+│     kMMMMMMMMMMMMMMMMMMMMMMd     Font:      SF Mono                                  │
+│      ;KMMMMMMMWXXWMMMMMMMk.      CPU:       Apple M2 (4P+4E) @ 3.49 GHz              │
+│        "cooc*"    "*coo'         GPU:       Apple M2 (10) @ 1.40 GHz [Integrated]    │
+│                                  Load Avg:  1m: 1.25 · 5m: 1.10 · 15m: 0.95          │
+│                                  CPU Use:          ┌ ███░░░░░░░░░             25.0%  │
+│                                  Memory:           ├ ██████░░░░░░   8.0/16 GB · 50%  │
+│                                  Disk (/):         └ ████░░░░░░░░ 150.00/460.00 GiB  │
+│                                  Thermal:   Nominal                                  │
+│                                  Local IP (Ethernet/en0): 192.0.2.10/24              │
+│                                  Local IP (Wi-Fi/en1): 198.51.100.20/24              │
+│                                  Locale:    en_US.UTF-8                              │
+│                                  Colors:    ■ ■ ■ ■ ■ ■                              │
+╰──────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ DEV FOCUS ──────────────────────────────────────────────────────────────────────────╮
+│  ❝  Every notification is a tiny context switch asking your working memory to        │
+│     start over.                                                                      │
+│                                                                                      │
+│                                                               — welcome · Attention  │
+╰──────────────────────────────────────────────────────────────────────────────────────╯
+Ready when you are.
 ```
 
 ## Install a release without Go
@@ -115,11 +150,31 @@ To install for your user, run `CGO_ENABLED=0 go install .` from the checkout. Ad
 
 ## Use it in a shell
 
-Run `welcome` without arguments. For an offline greeting in interactive Bash or Zsh sessions, add this to `~/.bashrc` or `~/.zshrc` after setting up `PATH`:
+Run `welcome` for the default greeting, or override settings for one run:
+
+```sh
+welcome --offline --banner "Hello" --no-clear
+welcome -c ./work.json --width=60 --no-color
+```
+
+| Option | Effect |
+| --- | --- |
+| `-c`, `--config FILE` | Read this file instead of `WELCOME_CONFIG` or the default paths. |
+| `-b`, `--banner TEXT` | Override the banner with nonblank, printable, single-line text. |
+| `-o`, `--offline` | Skip public requests and cached results. Local addresses may still appear. |
+| `-w`, `--width N` | Use N terminal columns instead of `COLUMNS` or automatic detection. The frame stays within 34–88 cells. |
+| `--no-color` | Disable ANSI colors without changing screen clearing. |
+| `--no-clear` | Preserve the screen and scrollback. |
+| `-h`, `--help` | Print usage and exit. |
+| `-v`, `--version` | Print the package version (`dev` for a direct Go build) and exit. |
+
+Use `--option=value` for values starting with `-`. Help and version skip configuration and system probes. Invalid arguments exit with status 2; configuration errors exit with status 1.
+
+For an offline greeting in interactive Bash or Zsh sessions, add this to `~/.bashrc` or `~/.zshrc` after setting up `PATH`:
 
 ```sh
 if [ -t 1 ] && command -v welcome >/dev/null 2>&1; then
-    WELCOME_OFFLINE=1 command welcome
+    command welcome --offline
 fi
 ```
 
@@ -128,12 +183,12 @@ If an older `welcome` alias or function runs instead, check `type welcome`. Use 
 In a capable terminal, `welcome` clears the screen and scrollback before drawing. Redirecting standard output writes plain text without clearing the terminal. `NO_COLOR=1` disables color, not clearing. To preview a narrower layout as plain text:
 
 ```sh
-COLUMNS=60 WELCOME_OFFLINE=1 ./welcome | less
+./welcome --width 60 --offline | less
 ```
 
 ## Configuration
 
-`welcome` reads **one** JSON file. If `WELCOME_CONFIG` is set to a nonempty path, that file is required. Otherwise, it uses the first file it finds:
+`welcome` reads **one** JSON file. An explicit `--config FILE` takes precedence over `WELCOME_CONFIG`. A file selected by either is required. Otherwise, `welcome` uses the first file it finds:
 
 1. `$XDG_CONFIG_HOME/welcome/config.json`, or `~/.config/welcome/config.json` when `XDG_CONFIG_HOME` is unset or empty.
 2. `welcome.json` in the current working directory.
@@ -155,7 +210,7 @@ Omitted fields keep their defaults. The checked-in [welcome.json](welcome.json) 
 
 | Field | Default | Effect |
 | --- | --- | --- |
-| `banner` | `"Code.ai"` | Nonblank, printable, single-line text. |
+| `banner` | `"welcome"` | Nonblank, printable, single-line text. |
 | `network.enabled` | `true` | Enables the selected public lookups. Local interfaces are independent. |
 | `network.location` | `true` | Shows approximate city, region, country, and time zone when available. |
 | `network.ipv4` | `true` | Queries the public IPv4 address. |
@@ -170,7 +225,7 @@ At a frame width of 82 cells or more (84 terminal columns), the logo appears bes
 
 On a cache miss, `welcome` uses HTTPS to query `api.ipify.org` for IPv4, `api6.ipify.org` for IPv6, and `ipwho.is` for location. Provider lookups send each resolved public address to `ipwho.is`. Location is independent of the IPv4 and IPv6 switches. A VPN or proxy can change the reported results.
 
-Set `WELCOME_OFFLINE=1` to skip all public lookups and their cached rows, even when a configuration file enables them. `WELCOME_OFFLINE=0` does not override `network.enabled: false`. **Offline output can still contain your username, hostname, and local IP addresses.** Redact them before sharing output.
+Use `--offline` or set `WELCOME_OFFLINE=1` to skip all public lookups and their cached rows, even when a configuration file enables them. `WELCOME_OFFLINE=0` does not override `--offline` or `network.enabled: false`. **Offline output can still contain your username, hostname, and local IP addresses.** Redact them before sharing output.
 
 Successful results are cached for 30 minutes under `$XDG_CACHE_HOME/welcome` or the OS user cache directory (`~/Library/Caches/welcome` on macOS, normally `~/.cache/welcome` on Linux). The default cache directory must belong to the current user and be inaccessible to group and others. If it is unsafe or unavailable, lookups run without that cache. After changing networks, cached results may reflect the previous connection until they expire.
 
