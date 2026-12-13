@@ -126,7 +126,9 @@ Omitted fields keep their defaults. The checked-in [welcome.json](welcome.json) 
 | `network.ipv6` | `true` | Queries the public IPv6 address. |
 | `network.isp` | `true` | Looks up the provider and autonomous system number for each resolved public address. |
 
-The banner renderer tries the embedded `mono12`, `mono9`, and `future` fonts according to the text and available width. If no font fits or a glyph is missing, it wraps the text instead. Use a UTF-8 terminal with a monospaced font that supports block and box-drawing characters.
+The banner renderer tries the embedded `mono12`, `mono9`, and `future` fonts according to the text and available width. If no font fits or a glyph is missing, it wraps the text instead. Wrapping and clipping use terminal cells and keep combining marks with their base characters. Use a UTF-8 terminal with a monospaced font that supports block and box-drawing characters.
+
+At a frame width of 82 cells or more (84 terminal columns), the logo appears beside the machine details. Narrower frames place it above them. If a gauge cannot fit beside its readout, only the readout is shown.
 
 ## Network and privacy
 
@@ -192,6 +194,8 @@ Once the matching package is available, run **one** command from the project roo
 3. Follow [Release packages](https://github.com/Dakka11/welcome/actions/workflows/release.yml). The workflow builds the tagged commit with cgo disabled. After every build succeeds, it attaches 11 portable archives, two Homebrew bottles, six Linux packages (DEB, RPM, and Arch for both architectures), and `SHA256SUMS` to that release.
 
 To test before publishing, choose **Run workflow** on the Actions page and supply a package version. This builds the same `release-assets` artifact without creating or changing a release. Rerunning a release-triggered workflow replaces assets with matching filenames. Only the publication job has `contents: write`; no personal access token is required.
+
+To check a downloaded release, put its files in a dedicated directory and run `VERSION=1.2.3 sh packaging/package.sh verify /path/to/assets` from the checkout. Use the version without the leading `v`. This checks the expected filenames and rejects missing, empty or extra packages; still verify the checksums separately. On Linux, `verify-linux` also checks package versions and architectures using `dpkg-deb`, `rpm`, GNU tar and zstd. Prerelease filenames use a hyphen where DEB and RPM metadata use `~` for version ordering.
 
 ## Development
 
