@@ -34,7 +34,7 @@ func validBanner(text string) bool {
 
 func loadConfig(opts options) (config, error) {
 	// Partial settings and pre-network banner files retain the original display.
-	cfg := config{Banner: "Code.ai", Network: networkConfig{
+	cfg := config{Banner: "welcome", Network: networkConfig{
 		Enabled: true, Location: true, IPv4: true, IPv6: true, ISP: true,
 	}}
 	paths := []string{first(opts.configPath, os.Getenv("WELCOME_CONFIG"))}

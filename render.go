@@ -236,7 +236,7 @@ func (s *screen) fortune(q quote) {
 		}
 	}
 	fmt.Fprintln(s, blank)
-	for _, line := range termtext.Fold("— Code.ai · "+q.topic, s.width-6) {
+	for _, line := range termtext.Fold("— welcome · "+q.topic, s.width-6) {
 		fmt.Fprintf(s, "%s  %s  %s\n", edge, s.paint(label, termtext.Fit(line, s.width-6, termtext.Right)), edge)
 	}
 }

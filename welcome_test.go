@@ -15,10 +15,10 @@ func TestAdaptiveBanner(t *testing.T) {
 		columns, height, width int
 		text, firstLine        string
 	}{
-		{74, 7, 70, "Code.ai", "    ▄▄▄▄                   ▄▄                                   ██"},
-		{73, 5, 49, "Code.ai", "   ▄▄▄             █                         ▀"},
-		{53, 5, 49, "Code.ai", "   ▄▄▄             █                         ▀"},
-		{52, 3, 17, "Code.ai", "┏━╸┏━┓╺┳┓┏━╸ ┏━┓╻"},
+		{74, 7, 70, "welcome", strings.Repeat(" ", 21) + "▄▄▄▄"},
+		{73, 5, 49, "welcome", strings.Repeat(" ", 15) + "▀▀█"},
+		{53, 5, 49, "welcome", strings.Repeat(" ", 15) + "▀▀█"},
+		{52, 3, 21, "welcome", "╻ ╻┏━╸╻  ┏━╸┏━┓┏┳┓┏━╸"},
 		{90, 7, 50, "Ai !Z", "    ▄▄        ██                  ▄▄     ▄▄▄▄▄▄▄▄"},
 		{50, 3, 11, "Ai !Z", "┏━┓╻   ╻╺━┓"},
 		{90, 5, 63, "AAAAAAAAA", strings.TrimRight(strings.Repeat("   ▄▄  ", 9), " ")},
