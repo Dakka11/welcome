@@ -37,13 +37,13 @@ func terminalOwner() string {
 	return ""
 }
 
-func (s *system) probe(wide bool, jobs *queryGroup) {
+func (s *system) probe(jobs *queryGroup) {
 	s.macHardware(jobs)
 	jobs.run(func() { s.processes = macProcesses() })
 	jobs.run(func() { s.packages = brewPackages() })
 
 	s.bsdStats()
-	s.macVersion(wide, kernelString("kern.osproductversion"), kernelString("kern.osversion"))
+	s.macVersion(kernelString("kern.osproductversion"), kernelString("kern.osversion"))
 	s.modelID = kernelString("hw.model")
 	family := strings.TrimRight(s.modelID, "0123456789,")
 	s.model = map[string]string{"MacBookPro": "MacBook Pro", "MacBookAir": "MacBook Air", "Macmini": "Mac mini", "MacPro": "Mac Pro", "MacStudio": "Mac Studio"}[family]

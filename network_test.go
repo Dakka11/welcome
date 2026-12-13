@@ -95,24 +95,30 @@ func TestPublicLookupsAndCache(t *testing.T) {
 		case "api6.ipify.org/":
 			io.WriteString(w, "2001:db8::6")
 		case "ipwho.is/":
-			io.WriteString(w, `{"success":true,"city":"City","region":"Region","country":"Country","timezone":{"id":"UTC"}}`)
+			io.WriteString(w, `{"success":true,"city":"City","region":"unavailable","country":"Country","timezone":{"id":"UTC"}}`)
 		case "ipwho.is/192.0.2.4":
-			io.WriteString(w, `{"success":true,"connection":{"isp":"A","asn":64501}}`)
+			io.WriteString(w, `{"success":true,"connection":{"isp":"A · B","asn":64501}}`)
 		case "ipwho.is/2001:db8::6":
-			io.WriteString(w, `{"success":true,"connection":{"org":"B","asn":64502}}`)
+			io.WriteString(w, `{"success":true,"connection":{"org":"C","asn":64502}}`)
 		default:
 			t.Errorf("unexpected request %s%s", r.Host, r.URL.Path)
 		}
 	})
 	cfg := networkConfig{Enabled: true, Location: true, IPv4: true, IPv6: true, ISP: true}
+	local := row{key: "Local IP", text: "192.168.1.2/24"}
 	for _, wantCalls := range []int32{5, 0} {
 		var n publicNetwork
 		n.start(cfg, c)
-		rows := n.rows(nil)
+		rows := n.rows([]row{local})
 		if got := requests.Swap(0); got != wantCalls {
 			t.Fatalf("requests: got %d want %d", got, wantCalls)
 		}
-		if len(rows) != 4 || rows[0].text != "City · Region, Country · UTC · UTC+00:00" || rows[1].text != "192.0.2.4" || rows[2].text != "2001:db8::6" || rows[3].text != "v4 A AS64501 · v6 B AS64502" {
+		// A place name that reads like a failure is still a successful
+		// lookup, and a provider name keeps its own separator.
+		if len(rows) != 5 || rows[0].text != "City · unavailable, Country · UTC · UTC+00:00" || rows[0].textColor != success || !rows[0].wrap ||
+			rows[1] != local || rows[2].text != "192.0.2.4" || rows[2].textColor != success || rows[2].wrap ||
+			rows[3].text != "2001:db8::6" || rows[3].textColor != success || rows[3].wrap ||
+			rows[4].text != "v4 A · B AS64501 · v6 C AS64502" {
 			t.Fatalf("public rows: %+v", rows)
 		}
 	}
@@ -159,6 +165,77 @@ func TestPublicLookupFailures(t *testing.T) {
 	if len(got) != 3 || got[0].text != "Location unavailable" || got[1].text != "IPv4 unavailable" || got[2].text != "IPv6 unavailable" {
 		t.Fatalf("invalid response: %+v", got)
 	}
+	for _, r := range got {
+		if r.textColor != warning || r.wrap != (r.key == "Location") {
+			t.Fatalf("failed lookup must warn, only Location wraps: %+v", r)
+		}
+	}
+}
+
+func TestProviderWithoutASN(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", root)
+	t.Setenv("WELCOME_GEO_CACHE", "")
+	var requests atomic.Int32
+	c := localTLS(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		switch r.Host + r.URL.Path {
+		case "api.ipify.org/":
+			io.WriteString(w, "192.0.2.4")
+		case "ipwho.is/192.0.2.4":
+			io.WriteString(w, `{"success":true,"connection":{"isp":"A"}}`)
+		default:
+			t.Errorf("unexpected request %s%s", r.Host, r.URL.Path)
+		}
+	})
+	cfg := networkConfig{Enabled: true, IPv4: true, ISP: true}
+	for _, wantCalls := range []int32{2, 0} {
+		var n publicNetwork
+		n.start(cfg, c)
+		got := n.rows(nil)
+		if count := requests.Swap(0); count != wantCalls {
+			t.Fatalf("requests: got %d want %d", count, wantCalls)
+		}
+		if len(got) != 2 || got[0].text != "192.0.2.4" || got[1].text != "IPv4 A" {
+			t.Fatalf("provider without an ASN: %+v", got)
+		}
+	}
+}
+
+func TestProviderRows(t *testing.T) {
+	for _, tc := range []struct {
+		v4, v6 provider
+		want   string
+	}{
+		{provider{"A", "1"}, provider{"A", "1"}, "A · AS1"},
+		{provider{"A · B", "1"}, provider{}, "IPv4 A · B · AS1"},
+		{provider{}, provider{"A", "1"}, "IPv6 A · AS1"},
+		{provider{"A", "1"}, provider{"B", "2"}, "v4 A AS1 · v6 B AS2"},
+		{provider{}, provider{}, ""},
+	} {
+		n := publicNetwork{
+			ip4: lookupResult{lookupOK, "192.0.2.4"}, ip6: lookupResult{lookupOK, "2001:db8::6"},
+			isp4: tc.v4, isp6: tc.v6,
+		}
+		rows := n.rows(nil)
+		if tc.want == "" {
+			if len(rows) != 2 {
+				t.Errorf("unexpected ISP row: %+v", rows)
+			}
+		} else if len(rows) != 3 || rows[2].key != "ISP" || rows[2].text != tc.want {
+			t.Errorf("got %+v, want ISP %q", rows, tc.want)
+		}
+	}
+}
+
+func TestZoneDisplay(t *testing.T) {
+	now := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
+	if got := zoneDisplay("America/New_York", now); got != "EST · UTC−05:00" {
+		t.Error(got)
+	}
+	if got := zoneDisplay("Nowhere/Nothing", now); got != "Nowhere/Nothing" {
+		t.Error(got)
+	}
 }
 
 func TestCacheIsolation(t *testing.T) {
@@ -166,7 +243,7 @@ func TestCacheIsolation(t *testing.T) {
 	path := filepath.Join(root, "custom")
 	t.Setenv("WELCOME_GEO_CACHE", path)
 	saveCache(path, "v3:A")
-	if got := (lookup{}).location(); got != "A" {
+	if got := (lookup{}).location(); got != (lookupResult{lookupOK, "A"}) {
 		t.Fatal(got)
 	}
 	stale := time.Now().Add(-31 * time.Minute)
@@ -188,7 +265,7 @@ func TestCacheIsolation(t *testing.T) {
 	if userNetworkCache() != "" {
 		t.Fatal("unsafe cache root accepted")
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		t.Setenv("XDG_CACHE_HOME", filepath.Join(root, fmt.Sprint(i)))
 		file := userNetworkCache().path("ipv4_cache")
 		if cached(file) != "" {

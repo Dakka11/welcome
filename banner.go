@@ -12,6 +12,10 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"welcome/internal/termtext"
+
+	"github.com/rivo/uniseg"
 )
 
 //go:embed fonts/*.tlf
@@ -93,7 +97,7 @@ func glyphs(name, text string, width int) []string {
 	advance := 0
 	for _, ch := range text {
 		glyph := wanted[ch]
-		advance += length(glyph[0])
+		advance += termtext.Width(glyph[0])
 		if advance > width {
 			return nil
 		}
@@ -112,23 +116,25 @@ func glyphs(name, text string, width int) []string {
 }
 
 func bannerLines(text string, columns, width int) []string {
+	// The TLF index has one glyph per rune; the rendered lines use cells.
+	count := utf8.RuneCountInString(text)
 	for _, font := range []struct {
 		name                string
 		minColumns, advance int
 	}{{"mono12", 74, 10}, {"mono9", 53, 7}, {"future", 0, 1}} {
-		if columns >= font.minColumns && length(text)*font.advance <= width {
+		if columns >= font.minColumns && count*font.advance <= width {
 			if lines := glyphs(font.name, text, width); len(lines) > 0 {
 				return lines
 			}
 		}
 	}
-	return fold(text, width)
+	return termtext.Fold(text, width)
 }
 
 func (s *screen) banner(text string, columns int) {
 	phase := rand.Float64() * 2 * math.Pi
 	for y, line := range bannerLines(text, columns, s.width) {
-		line = spaces((s.width-length(line))/2) + line
+		line = spaces((s.width-termtext.Width(line))/2) + line
 		if !s.color {
 			fmt.Fprintln(s, line)
 			continue
@@ -136,10 +142,12 @@ func (s *screen) banner(text string, columns int) {
 		// The original rainbow advances one phase step per line and a
 		// third of a step per cell, with channels a third of a turn apart.
 		x := phase + float64(y)*0.10
-		for _, ch := range line {
+		for state := -1; line != ""; {
+			cluster, rest, cells, next := uniseg.FirstGraphemeClusterInString(line, state)
 			rgb := func(offset float64) int { return int(math.Sin(x+offset)*127 + 128) }
-			fmt.Fprintf(s, "\x1b[38;2;%d;%d;%dm%c\x1b[39m", rgb(0), rgb(2*math.Pi/3), rgb(4*math.Pi/3), ch)
-			x += 0.10 / 3
+			fmt.Fprintf(s, "\x1b[38;2;%d;%d;%dm%s\x1b[39m", rgb(0), rgb(2*math.Pi/3), rgb(4*math.Pi/3), cluster)
+			x += float64(cells) * 0.10 / 3
+			line, state = rest, next
 		}
 		s.WriteByte('\n')
 	}

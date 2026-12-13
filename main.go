@@ -66,7 +66,6 @@ func main() {
 	s := screen{width: max(34, min(88, columns-2)), color: tty && term != "" && term != "dumb" && os.Getenv("NO_COLOR") == ""}
 	// Keep platform collection on the main thread. Only this worker writes
 	// to the screen buffer until the banner and header are complete.
-	wide := s.width >= 82
 	var intro queryGroup
 	var header, greeting, date string
 	intro.run(func() {
@@ -82,7 +81,7 @@ func main() {
 		s.WriteByte('\n')
 		s.banner(cfg.Banner, columns)
 	})
-	machine := collect(wide, cfg.Network)
+	machine := collect(cfg.Network)
 	intro.Wait()
 	s.render(header, greeting, date, machine, quotes[rand.IntN(len(quotes))])
 	fmt.Print(s.String())

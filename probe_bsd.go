@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func (s *system) probe(_ bool, jobs *queryGroup) {
+func (s *system) probe(jobs *queryGroup) {
 	start := sample(bsdTicks)
 	jobs.run(func() { s.usage = start.usage(bsdTicks) })
 	jobs.run(s.bsdMemory)
@@ -25,8 +25,10 @@ func (s *system) probe(_ bool, jobs *queryGroup) {
 	})
 	s.unixIdentity()
 	s.bsdStats()
-	s.art = "██        ██\n ██████████ \n ██  ██  ██ \n  ████████  \n    ████    "
-	s.gradient = []color{warning, pink, magenta, purple, blue}
+	s.logo = artwork{
+		compact:  "██        ██\n ██████████ \n ██  ██  ██ \n  ████████  \n    ████    ",
+		gradient: []color{warning, pink, magenta, purple, blue},
+	}
 	s.chip = strings.TrimSpace(kernelString("hw.model"))
 	s.model = first(kernelString("hw.product"), kernelString("hw.machine"), s.model)
 	s.modelID = first(kernelString("hw.vendor"), s.modelID)

@@ -33,6 +33,31 @@ type lookup struct {
 	isp    bool
 }
 
+type lookupState uint8
+
+const (
+	notRequested lookupState = iota
+	lookupFailed
+	lookupOK
+)
+
+type lookupResult struct {
+	state lookupState
+	text  string
+}
+
+// The provider behind one address family, kept in parts until the rows
+// decide how a single or a pair of providers reads.
+type provider struct{ name, asn string }
+
+func (p provider) valid() bool {
+	if p.asn == "" {
+		return printable(p.name)
+	}
+	_, ok := number(p.asn)
+	return ok && (p.name == "" || printable(p.name))
+}
+
 func (q lookup) request(url string) []byte {
 	resp, err := q.client.Get(url)
 	if err != nil {
@@ -62,10 +87,10 @@ func zoneDisplay(zone string, now time.Time) string {
 	return fmt.Sprintf("%s · UTC%s%02d:%02d", abbr, sign, seconds/3600, seconds/60%60)
 }
 
-func (q lookup) location() string {
+func (q lookup) location() lookupResult {
 	path := first(os.Getenv("WELCOME_GEO_CACHE"), q.cache.path("geo_cache"))
 	if text, ok := strings.CutPrefix(cached(path), "v3:"); ok && printable(text) {
-		return text
+		return lookupResult{lookupOK, text}
 	}
 	var geo struct {
 		Success               bool
@@ -73,17 +98,17 @@ func (q lookup) location() string {
 		Timezone              struct{ ID string }
 	}
 	if json.Unmarshal(q.request(ipInfoURL), &geo) != nil || !geo.Success || geo.City == "" {
-		return "Location unavailable"
+		return lookupResult{state: lookupFailed}
 	}
 	text := join(join(geo.City, " · ", geo.Region), ", ", geo.Country)
 	if geo.Timezone.ID != "" {
 		text += " · " + zoneDisplay(geo.Timezone.ID, time.Now())
 	}
 	if !printable(text) {
-		return "Location unavailable"
+		return lookupResult{state: lookupFailed}
 	}
 	saveCache(path, "v3:"+text)
-	return text
+	return lookupResult{lookupOK, text}
 }
 
 func validAddress(text string, v6 bool) bool {
@@ -91,23 +116,29 @@ func validAddress(text string, v6 bool) bool {
 	return err == nil && addr.Zone() == "" && addr.Is6() == v6 && !addr.Is4In6() && addr.IsGlobalUnicast() && !addr.IsPrivate()
 }
 
-func (q lookup) publicIP(family, endpoint string) (string, string) {
+func (q lookup) publicIP(family, endpoint string) (lookupResult, provider) {
 	key := strings.ToLower(family)
 	path := q.cache.path(key + "_cache")
 	addr := cached(path)
 	if !validAddress(addr, family == "IPv6") {
 		addr = strings.TrimSpace(string(q.request(endpoint)))
 		if !validAddress(addr, family == "IPv6") {
-			return family + " unavailable", ""
+			return lookupResult{state: lookupFailed}, provider{}
 		}
 		saveCache(path, addr)
 	}
+	found := lookupResult{lookupOK, addr}
 	if !q.isp {
-		return addr, ""
+		return found, provider{}
 	}
 	path = q.cache.path(key + "_isp_cache")
-	if ip, isp, ok := strings.Cut(cached(path), "\t"); ok && ip == addr && printable(isp) {
-		return addr, isp
+	// Name and ASN are cached apart: the rows own the punctuation.
+	if ip, data, ok := strings.Cut(cached(path), "\t"); ok && ip == addr {
+		name, asn, structured := strings.Cut(data, "\t")
+		p := provider{name, asn}
+		if structured && p.valid() {
+			return found, p
+		}
 	}
 	var result struct {
 		Success    bool
@@ -117,23 +148,21 @@ func (q lookup) publicIP(family, endpoint string) (string, string) {
 		}
 	}
 	if json.Unmarshal(q.request(ipInfoURL+addr), &result) != nil || !result.Success {
-		return addr, ""
+		return found, provider{}
 	}
 	c := result.Connection
-	isp := first(c.ISP, c.Org)
-	if c.ASN != "" {
-		isp = join(isp, " · ", "AS"+c.ASN.String())
+	isp := provider{name: first(c.ISP, c.Org), asn: c.ASN.String()}
+	if !isp.valid() {
+		return found, provider{}
 	}
-	if !printable(isp) {
-		return addr, ""
-	}
-	saveCache(path, addr+"\t"+isp)
-	return addr, isp
+	saveCache(path, addr+"\t"+isp.name+"\t"+isp.asn)
+	return found, isp
 }
 
 type publicNetwork struct {
-	pending                   queryGroup
-	geo, ip4, ip6, isp4, isp6 string
+	pending       queryGroup
+	geo, ip4, ip6 lookupResult
+	isp4, isp6    provider
 }
 
 // Each concurrent branch owns distinct fields. rows waits for enabled

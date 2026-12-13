@@ -3,9 +3,9 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/rivo/uniseg"
 )
@@ -28,8 +28,8 @@ func TestAdaptiveBanner(t *testing.T) {
 			t.Errorf("%d columns, %q: %q", tc.columns, tc.text, lines)
 		}
 		for _, line := range lines {
-			if length(line) != tc.width {
-				t.Errorf("%q: advance %d, want %d", line, length(line), tc.width)
+			if cells := uniseg.StringWidth(line); cells != tc.width {
+				t.Errorf("%q: advance %d, want %d", line, cells, tc.width)
 			}
 		}
 	}
@@ -39,7 +39,7 @@ func TestAdaptiveBanner(t *testing.T) {
 		t.Fatal("plain fallback lost characters")
 	}
 	for _, line := range lines {
-		if length(line) > 40 {
+		if uniseg.StringWidth(line) > 40 {
 			t.Fatal("line exceeds available width")
 		}
 	}
@@ -73,41 +73,83 @@ func TestBannerConfig(t *testing.T) {
 }
 
 func TestScreenLayout(t *testing.T) {
-	for _, width := range []int{68, 81, 82, 88} {
-		s := screen{width: width}
-		c := card{art: appleLarge, gradient: []color{blue, violet}}
-		if width < 82 {
-			c.art = appleSmall
-		}
-		c.add("OS", "macOS", accent, green)
-		c.rows = append(c.rows, resource("CPU Use", "50.0%", 50, 85, "┌"), resource("Memory", "9.5/16 GB · 59%", 59, 90, "├"), (diskStats{2 * gib, gib, gib}).row())
+	usage, used := 50.0, int64(9.5*gib)
+	machine := system{usage: &usage, used: &used, memory: 16 * gib, disk: diskStats{2 * gib, gib, gib}}
+	machine.macVersion("15.0", "24A335")
+	c := machine.renderCard(nil, "")
+	for _, tc := range []struct {
+		width   int
+		compact bool
+	}{
+		{34, true}, {68, true}, {81, true}, {82, false}, {88, false},
+	} {
+		s := screen{width: tc.width}
 		s.render("dev@host", "Welcome back, dev", "Saturday", c, quotes[len(quotes)-1])
 		out := s.String()
-		if strings.Contains(out, "\x1b") || strings.Contains(out, "├─") != (width < 82) || strings.Count(out, "❝") != 2 {
-			t.Errorf("unexpected layout at %d: %s", width, out)
+		if strings.Contains(out, "\x1b") || strings.Contains(out, "├─") != tc.compact ||
+			strings.Contains(out, ":_________:") != tc.compact || strings.Contains(out, "xNMM") == tc.compact ||
+			strings.Count(out, "❝") != 2 {
+			t.Errorf("unexpected logo or layout at %d: %s", tc.width, out)
 		}
-		for _, line := range strings.Split(out, "\n") {
-			if strings.HasSuffix(line, "│") && length(line) != width {
-				t.Errorf("%d: %q occupies %d", width, line, length(line))
-			}
+		checkScreenWidth(t, out, tc.width)
+	}
+}
+
+func checkScreenWidth(t *testing.T, out string, width int) {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		cells := uniseg.StringWidth(line)
+		if cells > width || (strings.HasSuffix(line, "│") && cells != width) {
+			t.Errorf("width %d: %q occupies %d cells", width, line, cells)
 		}
 	}
 }
 
-func TestLocationLayout(t *testing.T) {
-	for _, width := range []int{34, 48, 78, 81, 82, 88} {
-		art := appleLarge
-		if width < 82 {
-			art = appleSmall
+func TestUnicodeLayout(t *testing.T) {
+	var machine system
+	machine.macVersion("15.0", "24A335")
+	c := card{logo: machine.logo}
+	c.add("ISP", "東京e\u0301 · AS1", indigo, value)
+	c.add("Display (東京)", strings.Repeat("東", 50), blue, value)
+	c.add(strings.Repeat("長", 40), "test", accent, value)
+	focus := quote{strings.Repeat("東京e\u0301", 20), "測試"}
+	ansi := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+	for _, width := range []int{34, 81, 82, 88} {
+		s := screen{width: width, color: true}
+		s.render("开发者@東京", "Welcome back, 開発者", "月曜日 · 一月 02 · 15:04", c, focus)
+		out := ansi.ReplaceAllString(s.String(), "")
+		if !strings.Contains(out, "東京e\u0301 · AS1") || !strings.Contains(out, "开发者@東京") || !strings.Contains(out, "東…") {
+			t.Fatalf("width %d: lost text or clipping marker: %s", width, out)
 		}
+		checkScreenWidth(t, out, width)
+	}
+
+	// Color changes must not split an accent from its base or a ZWJ sequence.
+	const cluster = "e\u0301\U0001f469\u200d\U0001f4bb"
+	banner := strings.Repeat("東", 16) + cluster
+	s := screen{width: 34, color: true}
+	s.banner(banner, 36)
+	if !strings.Contains(s.String(), "e\u0301") || !strings.Contains(s.String(), "\U0001f469\u200d\U0001f4bb") {
+		t.Fatal("ANSI escape inside grapheme cluster")
+	}
+	plain := ansi.ReplaceAllString(s.String(), "")
+	if plain != strings.Repeat("東", 16)+"e\u0301\n"+strings.Repeat(" ", 16)+"\U0001f469\u200d\U0001f4bb\n" {
+		t.Fatalf("misaligned fallback banner: %q", plain)
+	}
+}
+
+func TestLocationLayout(t *testing.T) {
+	var machine system
+	machine.macVersion("15.0", "24A335")
+	for _, width := range []int{34, 48, 78, 81, 82, 88} {
 		for _, location := range []string{
 			"Location unavailable",
 			"Québec City · Québec, Canada · EST · UTC−05:00",
 			"San Francisco · California, United States · PDT · UTC−07:00",
 			strings.Repeat("東京e\u0301", 20) + " · JST · UTC+09:00",
 		} {
-			n := publicNetwork{geo: location, ip4: "192.0.2.4"}
-			c := card{art: art, gradient: []color{blue, violet}, rows: n.rows(nil)}
+			n := publicNetwork{geo: lookupResult{lookupOK, location}, ip4: lookupResult{lookupOK, "192.0.2.4"}}
+			c := card{logo: machine.logo, rows: n.rows(nil)}
 			s := screen{width: width}
 			s.render("user@host", "Welcome", "Monday", c, quotes[0])
 
@@ -165,11 +207,5 @@ func TestSystemFormatting(t *testing.T) {
 	}
 	if got := (diskStats{10 * gib, 9 * gib, gib}).row(); got.text != "9.00/10.00 GiB" || got.textColor != warning {
 		t.Errorf("disk: %+v", got)
-	}
-	if got := carriers("A · AS1", "B · AS2"); got != "v4 A AS1 · v6 B AS2" {
-		t.Error(got)
-	}
-	if got := zoneDisplay("America/New_York", time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)); got != "EST · UTC−05:00" {
-		t.Error(got)
 	}
 }

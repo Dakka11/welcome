@@ -20,8 +20,7 @@ const (
 )
 
 type system struct {
-	art                                           string
-	gradient                                      []color
+	logo                                          artwork
 	platform, arch, kernel, osName                string
 	osColor                                       color
 	model, modelID, chip, cores, perf, efficiency string
@@ -51,7 +50,7 @@ func (g *queryGroup) run(query func()) {
 	}()
 }
 
-func collect(wide bool, network networkConfig) card {
+func collect(network networkConfig) card {
 	var public publicNetwork
 	public.start(network, &client)
 	var u unix.Utsname
@@ -73,7 +72,7 @@ func collect(wide bool, network networkConfig) card {
 	var local []row
 	jobs.run(func() { s.disk = systemDisk() })
 	jobs.run(func() { local = systemLocalAddresses() })
-	s.probe(wide, &jobs)
+	s.probe(&jobs)
 	// Only terminal preferences depend on the main-thread desktop probe.
 	font := s.terminalFont()
 	jobs.Wait()
@@ -84,7 +83,7 @@ func collect(wide bool, network networkConfig) card {
 }
 
 func (s *system) renderCard(network []row, terminalFont string) card {
-	c := card{art: s.art, gradient: s.gradient}
+	c := card{logo: s.logo}
 	c.add("OS", s.osName, accent, s.osColor)
 	c.add("Host", first(s.model, "Computer")+" ("+first(s.modelID, s.arch)+")", accent, value)
 	c.add("Kernel", join(s.platform, " ", s.kernel), accent, value)

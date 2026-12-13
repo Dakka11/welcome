@@ -8,11 +8,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func (s *system) probe(_ bool, jobs *queryGroup) {
+func (s *system) probe(jobs *queryGroup) {
 	// Solaris/illumos LP64 sys/procfs.h: offsetof(psinfo_t, pr_start).
 	jobs.run(func() { s.procStats("/proc", 88, time.Now().Unix()) })
 	jobs.run(s.solarisMemory)
 	s.unixIdentity()
+	s.logo = unixLogo
 	if release, _, _ := strings.Cut(readText("/etc/release"), "\n"); release != "" {
 		s.osName = release + " " + s.arch
 	}

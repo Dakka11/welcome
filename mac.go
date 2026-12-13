@@ -27,12 +27,12 @@ const appleLarge = `                     ..'
 
 const appleSmall = "        .:'\n    __ :'__\n .'`__`-'__``.\n:__________.-'\n:_________:\n :_________`-;\n  `.__.-.__.'"
 
-func (s *system) macVersion(wide bool, version, build string) {
-	s.art = appleSmall
-	if wide {
-		s.art = appleLarge
+func (s *system) macVersion(version, build string) {
+	s.logo = artwork{
+		compact:  appleSmall,
+		wide:     appleLarge,
+		gradient: []color{accent, blue, indigo, cobalt, periwinkle, violet, purple, magenta, pink},
 	}
-	s.gradient = []color{accent, blue, indigo, cobalt, periwinkle, violet, purple, magenta, pink}
 	major, _, _ := strings.Cut(version, ".")
 	name := "macOS"
 	s.osColor = value

@@ -4,11 +4,14 @@ package main
 
 import "os"
 
+var unixLogo = artwork{
+	compact:  "    ████    \n   ██████   \n  ████████  \n   ██  ██   \n   ██  ██   ",
+	gradient: []color{value, accent, purple},
+}
+
 func (s *system) unixIdentity() {
 	s.osName = join(s.platform, " ", s.kernel) + " " + s.arch
 	s.osColor = value
-	s.art = "    ████    \n   ██████   \n  ████████  \n   ██  ██   \n   ██  ██   "
-	s.gradient = []color{value, accent, purple}
 	s.model, s.modelID = s.platform+" system", s.arch
 	s.wm = first(os.Getenv("XDG_CURRENT_DESKTOP"), os.Getenv("DESKTOP_SESSION"))
 	s.theme = os.Getenv("GTK_THEME")

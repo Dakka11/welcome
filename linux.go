@@ -12,7 +12,7 @@ import (
 	"unicode"
 )
 
-func (s *system) probe(_ bool, jobs *queryGroup) {
+func (s *system) probe(jobs *queryGroup) {
 	proc := first(os.Getenv("WELCOME_PROC_ROOT"), "/proc")
 	sys := first(os.Getenv("WELCOME_SYS_ROOT"), "/sys")
 	stat := filepath.Join(proc, "stat")
@@ -43,8 +43,8 @@ func (s *system) probe(_ bool, jobs *queryGroup) {
 		s.osName += " (" + string(code) + ")"
 	}
 	s.osName += " " + s.arch
-	s.osColor, s.art = linuxArt(strings.ToLower(release["ID"]))
-	s.gradient = []color{s.osColor, accent, blue, indigo, purple}
+	s.osColor, s.logo.compact = linuxArt(strings.ToLower(release["ID"]))
+	s.logo.gradient = []color{s.osColor, accent, blue, indigo, purple}
 	dmi := filepath.Join(sys, "devices/virtual/dmi/id")
 	s.model = readText(filepath.Join(dmi, "product_name"))
 	s.modelID = readText(filepath.Join(dmi, "sys_vendor"))
