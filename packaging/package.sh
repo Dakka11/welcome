@@ -11,6 +11,15 @@ if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z]+([.-][
     exit 1
 fi
 umask 022
+case $1 in
+    release|verify|verify-linux)
+        . ./packaging/release.sh
+        case $1 in
+            verify) verify_assets "${2:-dist}"; exit ;;
+            verify-linux) verify_linux "${2:-dist}"; exit ;;
+        esac
+        ;;
+esac
 mkdir -p dist
 work=$(mktemp -d "${TMPDIR:-/tmp}/welcome.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -45,11 +54,13 @@ build() {
 # A portable package extracts directly under a chosen installation prefix.
 archive() {
     tree=$work/tree
+    file=dist/$(archive_name "$GOOS" "$GOARCH")
     mkdir -p "$tree/bin" "$tree/share/doc/welcome"
     mv "$PAYLOAD/welcome" "$tree/bin/"
     mv "$PAYLOAD/THIRD-PARTY-NOTICES" "$tree/share/doc/welcome/"
-    COPYFILE_DISABLE=1 tar -czf "dist/welcome_${VERSION}_${GOOS}_${GOARCH}.tar.gz" \
-        -C "$tree" bin/welcome share/doc/welcome/THIRD-PARTY-NOTICES
+    COPYFILE_DISABLE=1 tar -czf "$file" -C "$tree" bin/welcome share/doc/welcome/THIRD-PARTY-NOTICES
+    tar -tzf "$file" > "$work/members"
+    printf '%s\n' bin/welcome share/doc/welcome/THIRD-PARTY-NOTICES | diff -u - "$work/members"
 }
 
 # The release matrix and the source installer use the same package metadata.
@@ -82,7 +93,12 @@ linux_packages() {
                             ;;
                     esac
                 fi
-                "$nfpm" package --config "$config" --packager "$format" --target "$root/dist/"
+                # Only releases override nFPM's native filename, never its metadata.
+                target=$root/dist/
+                if [ "$release" = linux ]; then
+                    target=$target$(package_name "$format" "$arch")
+                fi
+                "$nfpm" package --config "$config" --packager "$format" --target "$target"
             done
         )
         if [ "$release" = linux ]; then archive; fi
@@ -93,7 +109,7 @@ case $1 in
     release)
         release=$2
         case $release in
-            linux) linux_packages "amd64 arm64" deb rpm archlinux ;;
+            linux) linux_packages "$linux_arches" deb rpm archlinux ;;
             darwin-*)
                 if [ "$release" != "$(go env GOHOSTOS)-$(go env GOHOSTARCH)" ]; then
                     echo "Homebrew bottles require a native $release runner" >&2
@@ -125,5 +141,5 @@ case $1 in
             *) echo "Unsupported Linux package architecture: $host" >&2; exit 1 ;;
         esac
         ;;
-    *) echo 'Expected release, stage, bottle, linux, deb, rpm, or archlinux' >&2; exit 1 ;;
+    *) echo 'Expected release, stage, bottle, linux, deb, rpm, archlinux, verify or verify-linux' >&2; exit 1 ;;
 esac
