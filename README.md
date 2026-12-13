@@ -17,6 +17,24 @@ A compact view, excerpted from a 70-column terminal with color disabled:
 │  Thermal:   Nominal                                              │
 ```
 
+## Install a release without Go
+
+Download the package for your OS and CPU from [GitHub Releases](https://github.com/Dakka11/welcome/releases). Each release includes `SHA256SUMS`. Compare the digest for your file with `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux before installing.
+
+- **Homebrew:** `brew install ./FILE.bottle.tar.gz` with a bottle matching your Mac's OS and CPU.
+- **Debian / Ubuntu:** `sudo apt install ./FILE.deb`.
+- **Fedora:** `sudo dnf install ./FILE.rpm`.
+- **Arch Linux:** `sudo pacman -U ./FILE.pkg.tar.zst`.
+- **Any [supported target](#platform-support):** download `welcome_VERSION_OS_ARCH.tar.gz`. These archives contain `bin/welcome` and `share/doc/welcome/THIRD-PARTY-NOTICES`. Extract under a prefix you control. For example, from the directory containing just the matching portable archive:
+
+```sh
+mkdir -p "$HOME/.local"
+tar -xzf welcome_*.tar.gz -C "$HOME/.local"
+WELCOME_OFFLINE=1 "$HOME/.local/bin/welcome"
+```
+
+Add `$HOME/.local/bin` to `PATH` to call `welcome` directly. The package manager commands above use `FILE` in place of the downloaded filename stem.
+
 ## Install from GitHub
 
 Run this as your normal user. It fetches the current `main` branch over HTTPS. No GitHub account or token is needed.
@@ -166,6 +184,14 @@ Once the matching package is available, run **one** command from the project roo
 | Homebrew | `brew install ./dist/welcome--0.1.0.*.bottle.tar.gz` | `brew uninstall welcome` |
 | Debian | `sudo apt install ./dist/welcome_0.1.0-1_$(dpkg --print-architecture).deb` | `sudo apt remove welcome` |
 | Fedora | `sudo dnf install ./dist/welcome-0.1.0-1.$(uname -m).rpm` | `sudo dnf remove welcome` |
+
+## Publish a release
+
+1. Choose a commit containing the [release workflow](.github/workflows/release.yml). Create a GitHub release for a version tag such as `v1.2.3`, `1.2.3`, or `v1.2.3-rc.1`.
+2. Publish the release or prerelease. Saving a draft or pushing a tag alone does not start packaging.
+3. Follow [Release packages](https://github.com/Dakka11/welcome/actions/workflows/release.yml). The workflow builds the tagged commit with cgo disabled. After every build succeeds, it attaches 11 portable archives, two Homebrew bottles, six Linux packages (DEB, RPM, and Arch for both architectures), and `SHA256SUMS` to that release.
+
+To test before publishing, choose **Run workflow** on the Actions page and supply a package version. This builds the same `release-assets` artifact without creating or changing a release. Rerunning a release-triggered workflow replaces assets with matching filenames. Only the publication job has `contents: write`; no personal access token is required.
 
 ## Development
 

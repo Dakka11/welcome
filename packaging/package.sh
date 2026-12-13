@@ -2,14 +2,20 @@
 set -eu
 
 export VERSION="${VERSION-0.1.0}"
+# VERSION goes into archive names, package metadata and the Homebrew formula.
 case $VERSION in
-    ''|*[!0-9.]*) echo 'Expected a numeric VERSION such as 0.1.0' >&2; exit 1 ;;
+    ''|*[!0-9A-Za-z.-]*) echo 'Invalid package version' >&2; exit 1 ;;
 esac
+if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'; then
+    echo 'Expected a version such as 0.1.0 or 0.1.0-rc.1' >&2
+    exit 1
+fi
 umask 022
 mkdir -p dist
 work=$(mktemp -d "${TMPDIR:-/tmp}/welcome.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 export CGO_ENABLED=0 PAYLOAD="$work/payload"
+release=
 mkdir "$PAYLOAD"
 
 # Ship only the binary and the licenses of the code and fonts it embeds.
@@ -36,6 +42,16 @@ build() {
     } > "$PAYLOAD/THIRD-PARTY-NOTICES"
 }
 
+# A portable package extracts directly under a chosen installation prefix.
+archive() {
+    tree=$work/tree
+    mkdir -p "$tree/bin" "$tree/share/doc/welcome"
+    mv "$PAYLOAD/welcome" "$tree/bin/"
+    mv "$PAYLOAD/THIRD-PARTY-NOTICES" "$tree/share/doc/welcome/"
+    COPYFILE_DISABLE=1 tar -czf "dist/welcome_${VERSION}_${GOOS}_${GOARCH}.tar.gz" \
+        -C "$tree" bin/welcome share/doc/welcome/THIRD-PARTY-NOTICES
+}
+
 # The release matrix and the source installer use the same package metadata.
 # A source install only needs one host architecture and one package format.
 linux_packages() {
@@ -43,7 +59,7 @@ linux_packages() {
     shift
     root=$PWD
     nfpm=$(command -v nfpm || true)
-    if [ -z "$nfpm" ]; then
+    if [ -z "$nfpm" ] || [ "$release" = linux ]; then
         GOBIN="$work" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
         nfpm=$work/nfpm
     fi
@@ -56,10 +72,30 @@ linux_packages() {
                     --packager "$format" --target "$root/dist/"
             done
         )
+        if [ "$release" = linux ]; then archive; fi
     done
 }
 
 case $1 in
+    release)
+        release=$2
+        case $release in
+            linux) linux_packages "amd64 arm64" deb rpm archlinux ;;
+            darwin-*)
+                if [ "$release" != "$(go env GOHOSTOS)-$(go env GOHOSTARCH)" ]; then
+                    echo "Homebrew bottles require a native $release runner" >&2
+                    exit 1
+                fi
+                build darwin "${release#*-}"
+                sh packaging/bottle.sh "$work"
+                archive
+                ;;
+            *)
+                build "${release%-*}" "${release##*-}"
+                archive
+                ;;
+        esac
+        ;;
     bottle|stage)
         build "$(go env GOHOSTOS)" "$(go env GOHOSTARCH)"
         if [ "$1" = bottle ]; then
@@ -76,5 +112,5 @@ case $1 in
             *) echo "Unsupported Linux package architecture: $host" >&2; exit 1 ;;
         esac
         ;;
-    *) echo 'Expected stage, bottle, linux, deb, rpm, or archlinux' >&2; exit 1 ;;
+    *) echo 'Expected release, stage, bottle, linux, deb, rpm, or archlinux' >&2; exit 1 ;;
 esac
