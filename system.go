@@ -121,6 +121,20 @@ func (s *system) renderCard(network []row, terminalFont string) card {
 	return c
 }
 
+func formatProcesses(processes, threads int) string {
+	if processes == 0 {
+		return ""
+	}
+	if threads == 0 {
+		return strconv.Itoa(processes)
+	}
+	unit := "threads"
+	if threads == 1 {
+		unit = "thread"
+	}
+	return fmt.Sprintf("%d · %d %s", processes, threads, unit)
+}
+
 func readText(path string) string {
 	data, _ := os.ReadFile(path)
 	return strings.TrimSpace(strings.TrimRight(string(data), "\x00\n"))

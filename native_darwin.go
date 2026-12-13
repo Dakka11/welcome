@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/binary"
-	"fmt"
 	"os"
 	"runtime"
 	"unsafe"
@@ -133,5 +132,5 @@ func macProcesses() string {
 			threads += int(task.threads)
 		}
 	}
-	return fmt.Sprintf(`{"processes":%d,"threads":%d}`, processes, threads)
+	return formatProcesses(processes, threads)
 }

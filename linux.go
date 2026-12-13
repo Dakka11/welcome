@@ -116,10 +116,7 @@ func linuxProcesses(proc string) string {
 			}
 		}
 	}
-	if processes == 0 {
-		return ""
-	}
-	return fmt.Sprintf(`{"processes":%d,"threads":%d}`, processes, threads)
+	return formatProcesses(processes, threads)
 }
 
 func ticks(stat string) (total, idle int64) {

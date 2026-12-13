@@ -192,6 +192,19 @@ func TestLocationLayout(t *testing.T) {
 }
 
 func TestSystemFormatting(t *testing.T) {
+	for _, tc := range []struct {
+		processes, threads int
+		want               string
+	}{
+		{926, 6392, "926 · 6392 threads"},
+		{1, 1, "1 · 1 thread"},
+		{2, 0, "2"},
+		{0, 0, ""},
+	} {
+		if got := formatProcesses(tc.processes, tc.threads); got != tc.want {
+			t.Errorf("processes %d, threads %d: got %q, want %q", tc.processes, tc.threads, got, tc.want)
+		}
+	}
 	for seconds, want := range map[int64]string{59: "less than a minute", 60: "1 minute", 86400: "1 day", 93720: "1 day · 2 hours · 2 minutes"} {
 		if got := formatUptime(seconds); got != want {
 			t.Errorf("%d: %q", seconds, got)
