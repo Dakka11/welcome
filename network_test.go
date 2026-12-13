@@ -58,7 +58,7 @@ func TestNetworkPreferences(t *testing.T) {
 		if err := os.WriteFile(path, []byte(`{"network":`+tc.settings+`}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-		cfg, err := loadConfig()
+		cfg, err := loadConfig(options{})
 		if err != nil {
 			t.Fatal(err)
 		}

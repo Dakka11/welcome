@@ -57,7 +57,7 @@ func TestBannerConfig(t *testing.T) {
 	if err := os.WriteFile(config, []byte(`{"banner":"Go!"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := loadConfig(); err != nil || cfg.Banner != "Go!" || !cfg.Network.active() {
+	if cfg, err := loadConfig(options{}); err != nil || cfg.Banner != "Go!" || !cfg.Network.active() {
 		t.Fatalf("%+v: %v", cfg, err)
 	}
 	custom := filepath.Join(root, "custom.json")
@@ -66,7 +66,7 @@ func TestBannerConfig(t *testing.T) {
 		if err := os.WriteFile(custom, []byte(input), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := loadConfig(); err == nil {
+		if _, err := loadConfig(options{}); err == nil {
 			t.Errorf("accepted %q", input)
 		}
 	}

@@ -31,7 +31,7 @@ mkdir "$PAYLOAD"
 # In particular, never package the user's working-directory welcome.json.
 build() {
     export GOOS="$1" GOARCH="$2"
-    go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o "$PAYLOAD/welcome" .
+    go build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$VERSION" -o "$PAYLOAD/welcome" .
     go list -mod=readonly -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . > "$work/modules"
     sort -u "$work/modules" > "$work/deps"
     goroot=$(go env GOROOT)

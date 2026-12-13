@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type config struct {
@@ -27,12 +28,16 @@ func (n networkConfig) active() bool {
 	return n.Enabled && (n.Location || n.IPv4 || n.IPv6)
 }
 
-func loadConfig() (config, error) {
+func validBanner(text string) bool {
+	return utf8.ValidString(text) && printable(text) && strings.TrimSpace(text) != ""
+}
+
+func loadConfig(opts options) (config, error) {
 	// Partial settings and pre-network banner files retain the original display.
 	cfg := config{Banner: "Code.ai", Network: networkConfig{
 		Enabled: true, Location: true, IPv4: true, IPv6: true, ISP: true,
 	}}
-	paths := []string{os.Getenv("WELCOME_CONFIG")}
+	paths := []string{first(opts.configPath, os.Getenv("WELCOME_CONFIG"))}
 	if paths[0] == "" {
 		home, _ := os.UserHomeDir()
 		root := first(os.Getenv("XDG_CONFIG_HOME"), filepath.Join(home, ".config"))
@@ -61,20 +66,23 @@ func loadConfig() (config, error) {
 		if err := json.Unmarshal(data, &cfg); err != nil {
 			return config{}, fmt.Errorf("%s: %w", path, err)
 		}
-		if !printable(cfg.Banner) || strings.TrimSpace(cfg.Banner) == "" {
+		if !validBanner(cfg.Banner) {
 			return config{}, fmt.Errorf("%s: banner must be a nonempty single line", path)
 		}
 		break
 	}
 	// An invocation can opt out, but can't re-enable a disabled configuration.
+	offline := opts.offline
 	if value := os.Getenv("WELCOME_OFFLINE"); value != "" {
-		offline, err := strconv.ParseBool(value)
+		envOffline, err := strconv.ParseBool(value)
 		if err != nil {
 			return config{}, fmt.Errorf("WELCOME_OFFLINE: expected a boolean")
 		}
-		if offline {
-			cfg.Network.Enabled = false
-		}
+		offline = offline || envOffline
 	}
+	if offline {
+		cfg.Network.Enabled = false
+	}
+	cfg.Banner = first(opts.banner, cfg.Banner)
 	return cfg, nil
 }

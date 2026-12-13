@@ -56,14 +56,35 @@ func terminal() (columns int, tty bool) {
 }
 
 func main() {
-	cfg, err := loadConfig()
+	opts, err := parseOptions(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "welcome: %v\nTry 'welcome --help' for usage.\n", err)
+		os.Exit(2)
+	}
+	if opts.help {
+		fmt.Print(usage)
+		return
+	}
+	if opts.version {
+		fmt.Println("welcome", version)
+		return
+	}
+
+	cfg, err := loadConfig(opts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "welcome:", err)
 		os.Exit(1)
 	}
 	columns, tty := terminal()
+	if opts.width != 0 {
+		columns = opts.width
+	}
 	term := os.Getenv("TERM")
-	s := screen{width: max(34, min(88, columns-2)), color: tty && term != "" && term != "dumb" && os.Getenv("NO_COLOR") == ""}
+	interactive := tty && term != "" && term != "dumb"
+	s := screen{
+		width: max(34, min(88, columns-2)),
+		color: interactive && !opts.noColor && os.Getenv("NO_COLOR") == "",
+	}
 	// Keep platform collection on the main thread. Only this worker writes
 	// to the screen buffer until the banner and header are complete.
 	var intro queryGroup
@@ -75,7 +96,7 @@ func main() {
 		host, _ := os.Hostname()
 		host, _, _ = strings.Cut(first(os.Getenv("HOST"), host), ".")
 		header = first(user, "unknown") + "@" + host
-		if tty && term != "" && term != "dumb" {
+		if interactive && !opts.noClear {
 			s.WriteString("\x1b[H\x1b[2J\x1b[3J")
 		}
 		s.WriteByte('\n')
