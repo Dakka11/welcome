@@ -1,0 +1,94 @@
+name: Update Homebrew tap
+
+on:
+  workflow_run:
+    workflows: [Release packages]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-tap
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.repository == 'Dakka11/welcome' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: macos-15
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.render.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the latest stable release and render its formula
+        id: render
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          version=$(ruby packaging/render-tap.rb "$RUNNER_TEMP/welcome.rb")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install and test the candidate without the tap deploy key
+        if: steps.render.outputs.version != ''
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          tap=$(brew --repository dakka11/tap)
+          mkdir -p "$tap/Formula"
+          cp "$RUNNER_TEMP/welcome.rb" "$tap/Formula/"
+          brew install dakka11/tap/welcome
+          brew test dakka11/tap/welcome
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.render.outputs.version != ''
+        with:
+          name: homebrew-formula
+          path: ${{ runner.temp }}/welcome.rb
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    runs-on: ubuntu-24.04
+    environment: homebrew-tap
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Dakka11/homebrew-tap
+          ref: main
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: homebrew-formula
+          path: Formula
+      - name: Publish only a changed formula
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          file=Formula/welcome.rb
+          if git cat-file -e "HEAD:$file" 2>/dev/null; then
+            current=$(git show "HEAD:$file" | sed -n 's/^  version "\([0-9.]*\)"$/\1/p')
+            test -n "$current"
+            if ! printf '%s\n' "$current" "$VERSION" | sort -V -C; then
+              echo "Refusing to downgrade welcome from $current to $VERSION" >&2
+              exit 1
+            fi
+          fi
+          git add -- "$file"
+          if git diff --cached --quiet -- "$file"; then
+            echo "welcome $VERSION is already up to date"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "chore(welcome): publish $VERSION" -- "$file"
+          git push origin HEAD:main

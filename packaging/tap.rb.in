@@ -1,0 +1,43 @@
+# Generated from Dakka11/welcome:packaging/tap.rb.in by the release workflow.
+class Welcome < Formula
+  desc "Configurable terminal greeting with native system and network statistics"
+  homepage "https://github.com/Dakka11/welcome"
+  version "@VERSION@"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/Dakka11/welcome/releases/download/@TAG@/welcome_@VERSION@_darwin_arm64.tar.gz"
+      sha256 "@darwin_arm64@"
+    end
+    on_intel do
+      url "https://github.com/Dakka11/welcome/releases/download/@TAG@/welcome_@VERSION@_darwin_amd64.tar.gz"
+      sha256 "@darwin_amd64@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/Dakka11/welcome/releases/download/@TAG@/welcome_@VERSION@_linux_arm64.tar.gz"
+      sha256 "@linux_arm64@"
+    end
+    on_intel do
+      url "https://github.com/Dakka11/welcome/releases/download/@TAG@/welcome_@VERSION@_linux_amd64.tar.gz"
+      sha256 "@linux_amd64@"
+    end
+  end
+
+  def install
+    bin.install "bin/welcome"
+    pkgshare.install "share/doc/welcome/THIRD-PARTY-NOTICES"
+  end
+
+  test do
+    ENV["WELCOME_OFFLINE"] = "1"
+    ENV["COLUMNS"] = "100"
+    output = shell_output(bin/"welcome")
+    assert_match "Welcome back,", output
+    assert_match "Ready when you are.", output
+    refute_match "IPv4:", output
+    assert_path_exists pkgshare/"THIRD-PARTY-NOTICES"
+  end
+end
