@@ -67,9 +67,22 @@ linux_packages() {
         build linux "$arch"
         (
             cd "$PAYLOAD"
+            export TARGET_ARCH="$arch"
             for format do
-                TARGET_ARCH="$arch" "$nfpm" package --config "$root/packaging/nfpm.yaml" \
-                    --packager "$format" --target "$root/dist/"
+                config=$root/packaging/nfpm.yaml
+                export NOTICE_PATH=/usr/share/doc/welcome/copyright
+                if [ "$format" = archlinux ]; then
+                    NOTICE_PATH=/usr/share/licenses/welcome/THIRD-PARTY-NOTICES
+                    # nFPM 2.49.2 omits the prerelease from .PKGINFO unless
+                    # the default epoch (zero) is explicitly specified.
+                    case $VERSION in
+                        *-*)
+                            { cat "$config"; printf '\nepoch: "0"\n'; } > "$work/arch.yaml"
+                            config=$work/arch.yaml
+                            ;;
+                    esac
+                fi
+                "$nfpm" package --config "$config" --packager "$format" --target "$root/dist/"
             done
         )
         if [ "$release" = linux ]; then archive; fi

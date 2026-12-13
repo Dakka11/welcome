@@ -87,6 +87,11 @@ jobs:
         shell: bash
         run: |
           shopt -s nullglob
+          # Keep the native prerelease ordering in DEB/RPM metadata, but
+          # avoid special characters in the names used by GitHub and SHA256SUMS.
+          for file in welcome*~*; do
+            mv -- "$file" "${file/'~'/-}"
+          done
           archives=(welcome_*.tar.gz)
           [[ ${#archives[@]} == 11 ]]
           for suffix in bottle.tar.gz deb rpm pkg.tar.zst; do

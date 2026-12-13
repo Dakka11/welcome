@@ -14,6 +14,7 @@ contents:
     file_info:
       mode: 0755
   - src: THIRD-PARTY-NOTICES
-    dst: /usr/share/doc/welcome/copyright
+    dst: ${NOTICE_PATH}
+    expand: true
     file_info:
       mode: 0644
