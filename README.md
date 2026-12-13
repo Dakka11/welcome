@@ -19,9 +19,45 @@ A compact view, excerpted from a 70-column terminal with color disabled:
 
 ## Install a release without Go
 
+### Homebrew
+
+On macOS or Linux (ARM64 or x86-64), use the [stable tap](https://github.com/Dakka11/homebrew-tap):
+
+```sh
+brew install dakka11/tap/welcome
+WELCOME_OFFLINE=1 command welcome
+```
+
+Run `brew update && brew upgrade welcome` to upgrade. For an older standalone bottle, run `brew tap dakka11/tap`, then `brew trust --formula dakka11/tap/welcome` on Homebrew versions that require trust. Check `brew upgrade --dry-run welcome` before upgrading. If you installed a development build from another tap, uninstall that build first. To remove the stable tap after uninstalling, run `brew untap dakka11/tap`.
+
+### Linux package repositories
+
+On Linux (x86-64 or ARM64), opt in once to signed stable packages. This works for a new install or an older standalone `welcome` package. It requires curl, `sha256sum`, your package manager, and root or sudo. Review the [installer](install.sh) before running it:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Dakka11/welcome/main/install.sh
+sh install.sh --repo
+```
+
+Specify `--repo apt`, `--repo dnf` or `--repo pacman` to override detection. Without `--repo`, the Linux installer still builds a standalone package and does not register a repository.
+
+| Manager | Normal updates after setup | Repository configuration |
+| --- | --- | --- |
+| APT | `sudo apt update && sudo apt upgrade` | `/etc/apt/sources.list.d/dakka11-welcome.list` |
+| DNF | `sudo dnf upgrade --refresh` | `/etc/yum.repos.d/dakka11-welcome.repo` |
+| pacman | `sudo pacman -Syu` | `/etc/pacman.d/dakka11-welcome.conf` included from `/etc/pacman.conf` |
+
+These are system-wide upgrade commands. Setup does not enable unattended upgrades or schedule a system upgrade. If you use unattended upgrades, your distribution's policy decides which repositories it includes.
+
+The installer pins the [public key](packaging/welcome.asc) by SHA-256. Its fingerprint is `07BA 48F1 4676 BBD7 92D4  5A0B 9390 4EAD C8CA 7525`. APT scopes the key to this source. DNF checks metadata and package signatures; RPM and pacman import a system-wide signing key. Pacman locally signs that key and requires signatures on the repository database and packages.
+
+To opt out, remove the matching repository configuration above (for pacman, remove its `Include` line first). Remove `/etc/apt/keyrings/dakka11-welcome.asc` or `/etc/pki/rpm-gpg/RPM-GPG-KEY-dakka11-welcome` as applicable. For RPM, identify the imported key by fingerprint with `rpmkeys --list` and remove it with `rpmkeys --delete` on versions that support it. For pacman, use `sudo pacman-key --delete 07BA48F14676BBD792D45A0B93904EADC8CA7525`. Refresh your package manager's indexes. Removing a source does not uninstall `welcome`.
+
+### Manual downloads
+
 Download the package for your OS and CPU from [GitHub Releases](https://github.com/Dakka11/welcome/releases). Each release includes `SHA256SUMS`. Compare the digest for your file with `shasum -a 256 FILE` on macOS or `sha256sum FILE` on Linux before installing.
 
-- **Homebrew:** `brew install ./FILE.bottle.tar.gz` with a bottle matching your Mac's OS and CPU.
+- **Standalone Homebrew bottle:** `brew install ./FILE.bottle.tar.gz` with a bottle matching your Mac's OS and CPU. Use the [tap](#homebrew) instead for upgrades.
 - **Debian / Ubuntu:** `sudo apt install ./FILE.deb`.
 - **Fedora:** `sudo dnf install ./FILE.rpm`.
 - **Arch Linux:** `sudo pacman -U ./FILE.pkg.tar.zst`.
@@ -37,7 +73,7 @@ Add `$HOME/.local/bin` to `PATH` to call `welcome` directly. The package manager
 
 ## Install from GitHub
 
-Run this as your normal user. It fetches the current `main` branch over HTTPS. No GitHub account or token is needed.
+Run this as your normal user. The installer comes from `main`. It installs the latest stable release with Homebrew or builds `main` for other package managers. No GitHub account or token is needed.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Dakka11/welcome/main/install.sh | sh
@@ -47,14 +83,14 @@ The [installer](install.sh) runs code from a moving branch. To inspect it first,
 
 | System | Manager | Requirements |
 | --- | --- | --- |
-| macOS or Linux with Homebrew | `brew` | Homebrew and Git. The [formula](Formula/welcome.rb) uses Go as a build dependency. |
+| macOS or Linux with Homebrew | `brew` | Homebrew and Git. |
 | Debian or Ubuntu | `apt` | `apt-get`, curl, tar, gzip, Go, and sudo for non-root users. |
 | Fedora and compatible RPM systems | `dnf` | DNF, RPM, and the same Linux build tools. |
 | Arch Linux | `pacman` | pacman and the same Linux build tools. |
 
 On Linux, the installer checks for `apt-get`, `dnf`, `pacman`, then `brew`. To choose a manager explicitly, replace `| sh` with `| sh -s -- brew`, `| sh -s -- apt`, `| sh -s -- dnf`, or `| sh -s -- pacman`. The Linux package paths build only the host architecture (AMD64 or ARM64). They use an installed `nfpm` or build [nFPM](https://github.com/goreleaser/nfpm) v2.49.2 with Go 1.27.4 or automatic toolchain selection. Only the final package installation uses sudo. Temporary source and build files are removed on exit.
 
-For a Homebrew-only install without piping a script to the shell, register this repository as a tap and install its source formula:
+For development only, the separate [source formula](Formula/welcome.rb) builds `main` with Go instead of installing a stable release:
 
 ```sh
 brew tap dakka11/welcome https://github.com/Dakka11/welcome.git && brew install --HEAD dakka11/welcome/welcome
@@ -168,7 +204,7 @@ The BSD and other Unix targets have been cross-compiled, not runtime-tested on t
 
 ## Native packages
 
-The [source installer](#install-from-github) uses the same [packaging recipes](packaging/) as local builds. No prebuilt files are committed. From a checkout, build only the formats you need:
+The [installer](#install-from-github) uses the same [packaging recipes](packaging/) as local builds for APT, DNF and pacman. No prebuilt files are committed. From a checkout, build only the formats you need:
 
 | Command | Output in `dist/` | Build requirements |
 | --- | --- | --- |
@@ -192,8 +228,12 @@ Once the matching package is available, run **one** command from the project roo
 1. Choose a commit containing the [release workflow](.github/workflows/release.yml). Create a GitHub release for a version tag such as `v1.2.3`, `1.2.3`, or `v1.2.3-rc.1`.
 2. Publish the release or prerelease. Saving a draft or pushing a tag alone does not start packaging.
 3. Follow [Release packages](https://github.com/Dakka11/welcome/actions/workflows/release.yml). The workflow builds the tagged commit with cgo disabled. After every build succeeds, it attaches 11 portable archives, two Homebrew bottles, six Linux packages (DEB, RPM, and Arch for both architectures), and `SHA256SUMS` to that release.
+4. After a successful release run, [Update Homebrew tap](https://github.com/Dakka11/welcome/actions/workflows/homebrew.yml) syncs the latest stable release to `Dakka11/homebrew-tap`. It checks the four portable archive digests against `SHA256SUMS`. Prereleases and build-only runs do not update the tap. Run the sync manually on `main` to retry without rebuilding packages.
+5. [Publish Linux repositories](https://github.com/Dakka11/welcome/actions/workflows/linux-repositories.yml) checks the latest stable release's six Linux packages, signs the repository metadata, RPMs and Arch packages, then deploys them together to GitHub Pages. The signing job uses `LINUX_SIGNING_KEY` in the `main`-only `linux-packages` environment. Only the deploy job can publish Pages. Run the workflow manually on `main` to republish. The [published version](https://dakka11.github.io/welcome/version.txt) identifies the current snapshot.
 
-To test before publishing, choose **Run workflow** on the Actions page and supply a package version. This builds the same `release-assets` artifact without creating or changing a release. Rerunning a release-triggered workflow replaces assets with matching filenames. Only the publication job has `contents: write`; no personal access token is required.
+The [tap template](packaging/tap.rb.in) is separate from the standalone bottle recipe. Only the sync job uses `HOMEBREW_TAP_DEPLOY_KEY`, an SSH deploy key for the tap stored in the `homebrew-tap` environment, restricted to `main`. No personal access token is needed.
+
+To test before publishing, choose **Run workflow** under **Release packages** and supply a package version. This builds the same `release-assets` artifact without creating a release or updating any package repository. Rerunning a release-triggered workflow replaces assets with matching filenames. Only the release publication job has `contents: write`.
 
 To check a downloaded release, put its files in a dedicated directory and run `VERSION=1.2.3 sh packaging/package.sh verify /path/to/assets` from the checkout. Use the version without the leading `v`. This checks the expected filenames and rejects missing, empty or extra packages; still verify the checksums separately. On Linux, `verify-linux` also checks package versions and architectures using `dpkg-deb`, `rpm`, GNU tar and zstd. Prerelease filenames use a hyphen where DEB and RPM metadata use `~` for version ordering.
 

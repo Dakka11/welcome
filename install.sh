@@ -14,8 +14,91 @@ require() {
 
 install_brew() {
     require brew
-    brew tap dakka11/welcome https://github.com/Dakka11/welcome.git
-    brew install --HEAD dakka11/welcome/welcome
+    brew install dakka11/tap/welcome
+}
+
+as_root() {
+    if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi
+}
+
+# Explicit opt-in: a standalone package installation must not silently add a
+# signing key to the system or change which repositories it trusts.
+install_repository() {
+    base=https://dakka11.github.io/welcome
+    repo=dakka11-welcome
+    key_sha=c2604d493eed52f2018edf15ad9401e42b53be0955d212795fdca7c16d47bed5
+    fingerprint=07BA48F14676BBD792D45A0B93904EADC8CA7525
+    require curl
+    require sha256sum
+    if [ "$(id -u)" != 0 ]; then require sudo; fi
+    case $1 in
+        apt)
+            require apt-get
+            arch=$(dpkg --print-architecture)
+            case $arch in amd64|arm64) ;; *) fail "unsupported APT architecture: $arch" ;; esac
+            ;;
+        dnf|pacman)
+            require "$1"
+            arch=$(uname -m)
+            case $arch in x86_64|aarch64) ;; *) fail "unsupported architecture: $arch" ;; esac
+            ;;
+    esac
+
+    work=$(mktemp -d /tmp/welcome-repo.XXXXXXXX)
+    trap 'rm -rf "$work"' EXIT
+    curl -qfsSL --proto '=https' "$base/welcome.asc" -o "$work/key"
+    printf '%s  %s\n' "$key_sha" "$work/key" | sha256sum -c - >/dev/null || fail 'repository key mismatch'
+    case $1 in
+        apt)
+            key=/etc/apt/keyrings/$repo.asc
+            list=/etc/apt/sources.list.d/$repo.list
+            printf 'deb [arch=%s signed-by=%s] %s/apt/%s/ ./\n' "$arch" "$key" "$base" "$arch" > "$work/list"
+            as_root install -Dm644 "$work/key" "$key"
+            as_root install -Dm644 "$work/list" "$list"
+            as_root apt-get -o Dir::Etc::sourcelist="$list" -o Dir::Etc::sourceparts=- update
+            as_root apt-get -o Dir::Etc::sourcelist="$list" -o Dir::Etc::sourceparts=- -y --no-remove install welcome
+            ;;
+        dnf)
+            key=/etc/pki/rpm-gpg/RPM-GPG-KEY-$repo
+            cat > "$work/repo" <<EOF
+[$repo]
+name=Dakka11 welcome
+baseurl=$base/rpm/\$basearch/
+enabled=1
+includepkgs=welcome
+gpgkey=file://$key
+gpgcheck=1
+repo_gpgcheck=1
+EOF
+            as_root install -Dm644 "$work/key" "$key"
+            as_root install -Dm644 "$work/repo" "/etc/yum.repos.d/$repo.repo"
+            # DNF 5 leaves an older installed package untouched on "install".
+            action=install
+            if rpm -q welcome >/dev/null; then action=upgrade; fi
+            as_root dnf -y --refresh --repo="$repo" "$action" welcome
+            ;;
+        pacman)
+            require pacman-key
+            list=/etc/pacman.d/$repo.conf
+            cat > "$work/repo" <<EOF
+[$repo]
+SigLevel = Required
+Server = $base/arch/\$arch/
+EOF
+            # Minimal Arch images may have a public keyring but no local signer.
+            as_root pacman-key --init
+            as_root pacman-key --add "$work/key"
+            as_root pacman-key --lsign-key "$fingerprint"
+            as_root install -Dm644 "$work/repo" "$list"
+            if ! grep -Fxq "Include = $list" /etc/pacman.conf; then
+                printf '\nInclude = %s\n' "$list" | as_root tee -a /etc/pacman.conf >/dev/null
+            fi
+            # Refresh only this repository. Do not partially refresh Arch's
+            # system databases or trigger an unattended full system upgrade.
+            printf '[options]\nArchitecture = auto\nInclude = %s\n' "$list" > "$work/pacman.conf"
+            as_root pacman --config "$work/pacman.conf" -Sy --needed --noconfirm welcome
+            ;;
+    esac
 }
 
 install_linux() {
@@ -57,7 +140,12 @@ install_linux() {
 }
 
 main() {
-    [ "$#" -le 1 ] || fail 'usage: install.sh [brew|apt|dnf|pacman]'
+    repository=false
+    if [ "${1:-}" = --repo ]; then
+        repository=true
+        shift
+    fi
+    [ "$#" -le 1 ] || fail 'usage: install.sh [--repo] [brew|apt|dnf|pacman]'
     manager=${1:-auto}
     os=$(uname -s)
     if [ "$manager" = auto ]; then
@@ -74,13 +162,20 @@ main() {
         esac
     fi
     case $manager in
-        brew) install_brew ;;
+        brew)
+            [ "$repository" = false ] || fail '--repo requires apt, dnf or pacman'
+            install_brew
+            ;;
         apt|dnf|pacman)
             [ "$os" = Linux ] || fail "$manager installation requires Linux"
-            install_linux "$manager"
+            if [ "$repository" = true ]; then
+                install_repository "$manager"
+            else
+                install_linux "$manager"
+            fi
             ;;
         auto) fail "no supported package manager on $os; see the README for source builds" ;;
-        *) fail 'usage: install.sh [brew|apt|dnf|pacman]' ;;
+        *) fail 'usage: install.sh [--repo] [brew|apt|dnf|pacman]' ;;
     esac
 }
 
