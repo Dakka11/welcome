@@ -56,7 +56,9 @@ jobs:
           cache: false
       - name: Test on native hosts
         if: matrix.target == 'linux' || runner.os == 'macOS'
-        run: go test -mod=readonly ./...
+        run: |
+          go vet -mod=readonly ./...
+          go test -mod=readonly ./...
       - name: Build packages for the release version
         run: VERSION="${TAG#v}" sh packaging/package.sh release "$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

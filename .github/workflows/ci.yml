@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+      - name: Vet and test without cgo
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go vet -mod=readonly ./...
+          go test -mod=readonly ./...
+      - name: Run race detector
+        run: go test -mod=readonly -race ./...
+
+  cross-build:
+    name: Cross-compile all targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+      - name: Vet and build every supported OS and architecture
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          for target in \
+            darwin/arm64 darwin/amd64 \
+            linux/amd64 linux/arm64 \
+            freebsd/amd64 openbsd/amd64 netbsd/amd64 dragonfly/amd64 \
+            solaris/amd64 illumos/amd64 aix/ppc64; do
+            os=${target%/*}
+            arch=${target#*/}
+            echo "Checking $os/$arch"
+            GOOS=$os GOARCH=$arch go vet -mod=readonly ./...
+            GOOS=$os GOARCH=$arch go build -mod=readonly -trimpath -o /dev/null .
+          done
+
+  scripts:
+    name: Lint scripts and formulas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check shell scripts
+        run: shellcheck -x install.sh packaging/*.sh
+      - name: Check Ruby syntax and tap renderer tests
+        run: |
+          ruby -c Formula/welcome.rb
+          ruby -c packaging/render-tap.rb
+          ruby packaging/render_tap_test.rb
