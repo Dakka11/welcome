@@ -16,6 +16,8 @@ Print a terminal greeting and a snapshot of this machine.
   -c, --config FILE  Read FILE instead of WELCOME_CONFIG or the default files
   -b, --banner TEXT  Override the banner for this run
   -o, --offline      Skip public lookups and cached results (local IPs remain)
+      --online       Enable public lookups for this run even if disabled in config
+      --no-cache     Bypass the public lookup cache (do not read or write cache)
   -w, --width N      Override terminal width in columns (positive integer)
       --no-color     Disable ANSI colors
       --no-clear     Preserve the screen and scrollback
@@ -27,10 +29,10 @@ Example: welcome --offline --no-clear --banner "Hello"
 `
 
 type options struct {
-	configPath, banner        string
-	width                     int
-	offline, noColor, noClear bool
-	help, version             bool
+	configPath, banner                 string
+	width                              int
+	offline, online, noCache           bool
+	noColor, noClear, help, version    bool
 }
 
 func parseOptions(args []string) (options, error) {
@@ -70,7 +72,11 @@ func parseOptions(args []string) (options, error) {
 			case "-v", "--version":
 				opts.version = true
 			case "-o", "--offline":
-				opts.offline = true
+				opts.offline, opts.online = true, false
+			case "--online":
+				opts.online, opts.offline = true, false
+			case "--no-cache":
+				opts.noCache = true
 			case "--no-color":
 				opts.noColor = true
 			case "--no-clear":

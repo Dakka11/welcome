@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 type config struct {
@@ -22,6 +22,7 @@ type networkConfig struct {
 	IPv4     bool `json:"ipv4"`
 	IPv6     bool `json:"ipv6"`
 	ISP      bool `json:"isp"`
+	NoCache  bool `json:"-"`
 }
 
 func (n networkConfig) active() bool {
@@ -29,7 +30,33 @@ func (n networkConfig) active() bool {
 }
 
 func validBanner(text string) bool {
-	return utf8.ValidString(text) && printable(text) && strings.TrimSpace(text) != ""
+	return printable(text) && strings.TrimSpace(text) != ""
+}
+
+func xdgConfigDir() string {
+	if root := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(root) {
+		return root
+	}
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		return filepath.Join(home, ".config")
+	}
+	return ""
+}
+
+func decodeConfig(data []byte, cfg *config) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return fmt.Errorf("expected a JSON object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(cfg); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("unexpected trailing data")
+	}
+	return nil
 }
 
 func loadConfig(opts options) (config, error) {
@@ -37,15 +64,19 @@ func loadConfig(opts options) (config, error) {
 	cfg := config{Banner: "welcome", Network: networkConfig{
 		Enabled: true, Location: true, IPv4: true, IPv6: true, ISP: true,
 	}}
-	paths := []string{first(opts.configPath, os.Getenv("WELCOME_CONFIG"))}
-	if paths[0] == "" {
-		home, _ := os.UserHomeDir()
-		root := first(os.Getenv("XDG_CONFIG_HOME"), filepath.Join(home, ".config"))
-		paths = []string{filepath.Join(root, "welcome", "config.json"), "welcome.json"}
+	explicit := first(opts.configPath, os.Getenv("WELCOME_CONFIG"))
+	var paths []string
+	if explicit != "" {
+		paths = []string{explicit}
+	} else {
+		if root := xdgConfigDir(); root != "" {
+			paths = append(paths, filepath.Join(root, "welcome", "config.json"))
+		}
+		paths = append(paths, "welcome.json")
 	}
 	for _, path := range paths {
 		info, err := os.Stat(path)
-		if os.IsNotExist(err) && len(paths) > 1 {
+		if os.IsNotExist(err) && explicit == "" {
 			continue
 		}
 		if err != nil {
@@ -58,12 +89,15 @@ func loadConfig(opts options) (config, error) {
 		if err != nil {
 			return config{}, err
 		}
-		defer file.Close()
 		data, err := io.ReadAll(io.LimitReader(file, 65537))
+		_ = file.Close()
 		if err != nil {
 			return config{}, err
 		}
-		if err := json.Unmarshal(data, &cfg); err != nil {
+		if len(data) > 65536 {
+			return config{}, fmt.Errorf("%s: expected a regular configuration file of at most 64 KiB", path)
+		}
+		if err := decodeConfig(data, &cfg); err != nil {
 			return config{}, fmt.Errorf("%s: %w", path, err)
 		}
 		if !validBanner(cfg.Banner) {
@@ -71,7 +105,7 @@ func loadConfig(opts options) (config, error) {
 		}
 		break
 	}
-	// An invocation can opt out, but can't re-enable a disabled configuration.
+	// WELCOME_OFFLINE=0 does not override disabled config, while explicit --online does.
 	offline := opts.offline
 	if value := os.Getenv("WELCOME_OFFLINE"); value != "" {
 		envOffline, err := strconv.ParseBool(value)
@@ -80,9 +114,12 @@ func loadConfig(opts options) (config, error) {
 		}
 		offline = offline || envOffline
 	}
-	if offline {
+	if opts.online {
+		cfg.Network.Enabled = true
+	} else if offline {
 		cfg.Network.Enabled = false
 	}
+	cfg.Network.NoCache = opts.noCache
 	cfg.Banner = first(opts.banner, cfg.Banner)
 	return cfg, nil
 }

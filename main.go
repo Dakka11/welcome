@@ -2,8 +2,10 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
+	osuser "os/user"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +39,21 @@ func localDate(now time.Time) string {
 	return localizedDate(now, locale)
 }
 
+func supportsTrueColor() bool {
+	ct := strings.ToLower(os.Getenv("COLORTERM"))
+	return ct == "truecolor" || ct == "24bit"
+}
+
+func currentUser() string {
+	if name := strings.TrimSpace(sanitize(first(os.Getenv("USER"), os.Getenv("LOGNAME")))); name != "" {
+		return name
+	}
+	if u, err := osuser.Current(); err == nil {
+		return strings.TrimSpace(sanitize(u.Username))
+	}
+	return ""
+}
+
 func terminal() (columns int, tty bool) {
 	columns, _ = strconv.Atoi(os.Getenv("COLUMNS"))
 	// Shells can also have a terminal width when stdout is piped.
@@ -55,25 +72,25 @@ func terminal() (columns int, tty bool) {
 	return columns, tty
 }
 
-func main() {
-	opts, err := parseOptions(os.Args[1:])
+func run(args []string, stdout, stderr io.Writer) int {
+	opts, err := parseOptions(args)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "welcome: %v\nTry 'welcome --help' for usage.\n", err)
-		os.Exit(2)
+		fmt.Fprintf(stderr, "welcome: %v\nTry 'welcome --help' for usage.\n", err)
+		return 2
 	}
 	if opts.help {
-		fmt.Print(usage)
-		return
+		fmt.Fprint(stdout, usage)
+		return 0
 	}
 	if opts.version {
-		fmt.Println("welcome", version)
-		return
+		fmt.Fprintln(stdout, "welcome", version)
+		return 0
 	}
 
 	cfg, err := loadConfig(opts)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "welcome:", err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, "welcome:", err)
+		return 1
 	}
 	columns, tty := terminal()
 	if opts.width != 0 {
@@ -81,21 +98,26 @@ func main() {
 	}
 	term := os.Getenv("TERM")
 	interactive := tty && term != "" && term != "dumb"
+	color := interactive && !opts.noColor && os.Getenv("NO_COLOR") == ""
 	s := screen{
-		width: max(34, min(88, columns-2)),
-		color: interactive && !opts.noColor && os.Getenv("NO_COLOR") == "",
+		width:     max(34, min(88, columns-2)),
+		color:     color,
+		trueColor: color && supportsTrueColor(),
 	}
 	// Keep platform collection on the main thread. Only this worker writes
 	// to the screen buffer until the banner and header are complete.
 	var intro queryGroup
 	var header, greeting, date string
 	intro.run(func() {
-		user := os.Getenv("USER")
+		user := currentUser()
 		greeting = "Welcome back, " + first(user, "developer")
 		date = localDate(time.Now())
 		host, _ := os.Hostname()
-		host, _, _ = strings.Cut(first(os.Getenv("HOST"), host), ".")
-		header = first(user, "unknown") + "@" + host
+		host, _, _ = strings.Cut(strings.TrimSpace(sanitize(first(os.Getenv("HOST"), host))), ".")
+		header = first(user, "unknown")
+		if host != "" {
+			header += "@" + host
+		}
 		if interactive && !opts.noClear {
 			s.WriteString("\x1b[H\x1b[2J\x1b[3J")
 		}
@@ -105,5 +127,10 @@ func main() {
 	machine := collect(cfg.Network)
 	intro.Wait()
 	s.render(header, greeting, date, machine, quotes[rand.IntN(len(quotes))])
-	fmt.Print(s.String())
+	fmt.Fprint(stdout, s.String())
+	return 0
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }

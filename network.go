@@ -3,10 +3,59 @@ package main
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 func printable(text string) bool {
-	return text != "" && strings.IndexFunc(text, unicode.IsControl) == -1
+	return text != "" && utf8.ValidString(text) && strings.IndexFunc(text, unicode.IsControl) == -1
+}
+
+// sanitize strips invalid UTF-8, ANSI escape sequences, and control characters
+// so untrusted environment or OS strings cannot break the terminal frame.
+func sanitize(text string) string {
+	if text == "" {
+		return ""
+	}
+	text = strings.ToValidUTF8(text, "")
+	var b strings.Builder
+	b.Grow(len(text))
+	for i := 0; i < len(text); {
+		if text[i] == '\x1b' {
+			i++
+			if i < len(text) && text[i] == '[' {
+				i++
+				for i < len(text) && (text[i] < 0x40 || text[i] > 0x7e) {
+					i++
+				}
+				if i < len(text) {
+					i++
+				}
+			} else if i < len(text) && text[i] == ']' {
+				i++
+				for i < len(text) && text[i] != '\a' && !(text[i] == '\x1b' && i+1 < len(text) && text[i+1] == '\\') {
+					i++
+				}
+				if i < len(text) {
+					if text[i] == '\x1b' {
+						i += 2
+					} else {
+						i++
+					}
+				}
+			} else if i < len(text) {
+				i++
+			}
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(text[i:])
+		i += size
+		if r == '\n' || r == '\r' || r == '\t' {
+			b.WriteByte(' ')
+		} else if !unicode.IsControl(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // Provider text is composed here, from the name and ASN the lookup

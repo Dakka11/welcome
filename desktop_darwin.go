@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strconv"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -126,20 +127,40 @@ func (s *system) macPreferences() {
 	terminal := defaults.Send(objc.RegisterName("persistentDomainForName:"), nsString("com.apple.Terminal"))
 	profile := terminal.Send(selKey, nsString("Default Window Settings"))
 	if profile != 0 {
-		settings := terminal.Send(selKey, nsString("Window Settings")).Send(selKey, profile)
-		s.terminalFamily = goString(settings.Send(selKey, nsString("FontName")))
-		s.terminalSize = goString(settings.Send(selKey, nsString("FontSize")).Send(objc.RegisterName("description")))
+		windows := terminal.Send(selKey, nsString("Window Settings"))
+		if !objc.Send[bool](windows, selKind, nsClass("NSDictionary")) {
+			return
+		}
+		settings := windows.Send(selKey, profile)
+		if settings == 0 || !objc.Send[bool](settings, selKind, nsClass("NSDictionary")) {
+			return
+		}
+		if fontData := settings.Send(selKey, nsString("Font")); fontData != 0 && objc.Send[bool](fontData, selKind, nsClass("NSData")) {
+			fontObj := nsClass("NSKeyedUnarchiver").Send(
+				objc.RegisterName("unarchivedObjectOfClass:fromData:error:"),
+				nsClass("NSFont"),
+				fontData,
+				uintptr(0),
+			)
+			if fontObj != 0 {
+				s.terminalFamily = first(
+					goString(fontObj.Send(objc.RegisterName("displayName"))),
+					goString(fontObj.Send(objc.RegisterName("fontName"))),
+				)
+				if pt := objc.Send[float64](fontObj, objc.RegisterName("pointSize")); pt > 0 {
+					s.terminalSize = strconv.FormatFloat(pt, 'f', -1, 64)
+				}
+			}
+		}
+		if s.terminalFamily == "" {
+			s.terminalFamily = goString(settings.Send(selKey, nsString("FontName")))
+			s.terminalSize = goString(settings.Send(selKey, nsString("FontSize")).Send(objc.RegisterName("description")))
+		}
 	}
 }
 
 func (p networkPorts) medium(name string) string {
-	switch name {
-	case p.ethernet:
-		return ethernet
-	case p.wifi:
-		return wifi
-	}
-	return ""
+	return p.media[name]
 }
 
 func systemLocalAddresses() []row {
@@ -164,20 +185,20 @@ func (p *networkPorts) macInterfaces() {
 	defer all.Send(selRelease)
 	kind := bind[func(objc.ID) objc.ID](sc, "SCNetworkInterfaceGetInterfaceType")
 	name := bind[func(objc.ID) objc.ID](sc, "SCNetworkInterfaceGetBSDName")
+	p.media = map[string]string{}
 	for i, n := 0, int(all.Send(selCount)); i < n; i++ {
 		iface := all.Send(selIndex, i)
+		bsd := goString(name(iface))
+		if bsd == "" {
+			continue
+		}
 		switch goString(kind(iface)) {
 		case "IEEE80211":
-			if p.wifi == "" {
-				p.wifi = goString(name(iface))
-			}
+			p.media[bsd] = wifi
 		case "Ethernet":
-			if p.ethernet == "" {
-				p.ethernet = goString(name(iface))
+			if p.media[bsd] == "" {
+				p.media[bsd] = ethernet
 			}
-		}
-		if p.wifi != "" && p.ethernet != "" {
-			break
 		}
 	}
 }

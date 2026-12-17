@@ -7,43 +7,77 @@ const (
 	wifi     = "Wi-Fi"
 )
 
-type networkPorts struct{ primary, ethernet, wifi string }
+type networkPorts struct {
+	primary string
+	media   map[string]string
+}
+
+func defaultRouteSource() net.IP {
+	// UDP connect makes a route selection without sending a packet.
+	for _, target := range [][2]string{
+		{"udp4", "1.1.1.1:53"},
+		{"udp6", "[2606:4700:4700::1111]:53"},
+	} {
+		if conn, err := net.Dial(target[0], target[1]); err == nil {
+			ip := conn.LocalAddr().(*net.UDPAddr).IP
+			_ = conn.Close()
+			if ip != nil {
+				return ip
+			}
+		}
+	}
+	return nil
+}
+
+func usableLocalIP(ip net.IP) bool {
+	return ip != nil && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && !ip.IsMulticast()
+}
 
 // Local link discovery only: which interfaces are up and which address
 // each one carries. Public lookup results are composed separately.
 func localAddresses(ports networkPorts) []row {
-	var c card
 	var src net.IP
 	if ports.primary == "" {
-		// UDP connect makes a route selection without sending a packet.
-		if conn, err := net.Dial("udp4", "1.1.1.1:53"); err == nil {
-			src = conn.LocalAddr().(*net.UDPAddr).IP
-			conn.Close()
-		}
+		src = defaultRouteSource()
 	}
+	ifaces, _ := net.Interfaces()
+	return selectLocalAddresses(ifaces, func(dev net.Interface) ([]net.Addr, error) {
+		return dev.Addrs()
+	}, ports, src)
+}
+
+func selectLocalAddresses(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr, error), ports networkPorts, src net.IP) []row {
+	var c card
 	type link struct{ name, cidr, medium string }
 	var primary, wired, wireless link
-	ifaces, _ := net.Interfaces()
 	for _, dev := range ifaces {
 		if dev.Flags&net.FlagLoopback != 0 || dev.Flags&net.FlagUp == 0 || !printable(dev.Name) {
 			continue
 		}
-		addrs, _ := dev.Addrs()
-		var selected *net.IPNet
+		addrs, _ := addrsOf(dev)
+		var v4, v6 *net.IPNet
 		for _, a := range addrs {
 			ip, ok := a.(*net.IPNet)
-			if !ok || ip.IP.To4() == nil {
+			if !ok || !usableLocalIP(ip.IP) {
 				continue
 			}
-			if selected == nil || ip.IP.Equal(src) {
-				selected = ip
+			if ip.IP.To4() != nil {
+				if v4 == nil || ip.IP.Equal(src) {
+					v4 = ip
+				}
+			} else if v6 == nil || ip.IP.Equal(src) {
+				v6 = ip
 			}
+		}
+		selected := v4
+		if selected == nil || (src != nil && v6 != nil && v6.IP.Equal(src)) {
+			selected = v6
 		}
 		if selected == nil {
 			continue
 		}
 		current := link{dev.Name, selected.String(), ports.medium(dev.Name)}
-		preferred := dev.Name == ports.primary || selected.IP.Equal(src)
+		preferred := dev.Name == ports.primary || (src != nil && selected.IP.Equal(src))
 		if primary.name == "" || preferred {
 			primary = current
 		}

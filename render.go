@@ -53,8 +53,9 @@ func (c *card) add(key, text string, k, v color) {
 
 type screen struct {
 	strings.Builder
-	width int
-	color bool
+	width     int
+	color     bool
+	trueColor bool
 }
 
 func spaces(n int) string { return strings.Repeat(" ", max(n, 0)) }
@@ -73,6 +74,7 @@ func (s *screen) centered(text string, c color) {
 }
 
 func (s *screen) render(header, greeting, date string, machine card, focus quote) {
+	header, greeting, date = sanitize(header), sanitize(greeting), sanitize(date)
 	space := s.width - termtext.Width(greeting) - termtext.Width(date) - 2
 	if space >= 0 {
 		fmt.Fprintf(s, "%s%s  %s\n\n", spaces(space/2), s.paint(accent, greeting), s.paint(muted, date))
@@ -156,6 +158,7 @@ func (s *screen) render(header, greeting, date string, machine card, focus quote
 }
 
 func (s *screen) segment(r row, area, keyWidth, textWidth int, nextLine func()) {
+	r.key = sanitize(r.key)
 	if r.rail == "" {
 		keyWidth = max(10, termtext.Width(r.key)+1)
 	}
@@ -171,7 +174,7 @@ func (s *screen) segment(r row, area, keyWidth, textWidth int, nextLine func()) 
 	s.WriteString(s.paint(r.keyColor, key) + " ")
 	switch {
 	case r.wrap:
-		text := r.text
+		text := sanitize(r.text)
 		for {
 			line, rest := termtext.CutLine(text, area, false)
 			s.WriteString(s.paint(r.textColor, termtext.Fit(line, area, termtext.Left)))
@@ -207,9 +210,9 @@ func (s *screen) segment(r row, area, keyWidth, textWidth int, nextLine func()) 
 		} else {
 			s.WriteString(bar + empty)
 		}
-		s.WriteString(" " + s.paint(r.textColor, termtext.Fit(r.text, textWidth, termtext.Right)) + " ")
+		s.WriteString(" " + s.paint(r.textColor, termtext.Fit(sanitize(r.text), textWidth, termtext.Right)) + " ")
 	default:
-		text := strings.ReplaceAll(r.text, "\n", " ")
+		text := sanitize(r.text)
 		s.WriteString(s.paint(r.textColor, termtext.Fit(text, area, termtext.Left)))
 	}
 }

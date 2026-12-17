@@ -7,18 +7,29 @@ import (
 )
 
 func (s *system) terminalFont() string {
-	home, _ := os.UserHomeDir()
-	config := first(os.Getenv("XDG_CONFIG_HOME"), filepath.Join(home, ".config"))
 	var family, size string
 	switch strings.ToLower(s.terminal) {
 	case "ghostty":
-		for _, path := range []string{
-			filepath.Join(config, "ghostty", "config"),
-			filepath.Join(config, "ghostty", "config.ghostty"),
-			filepath.Join(home, "Library/Application Support/com.mitchellh.ghostty/config"),
-			filepath.Join(home, "Library/Application Support/com.mitchellh.ghostty/config.ghostty"),
-		} {
-			for _, line := range strings.Split(readText(path), "\n") {
+		var paths []string
+		if config := xdgConfigDir(); config != "" {
+			paths = append(paths,
+				filepath.Join(config, "ghostty", "config"),
+				filepath.Join(config, "ghostty", "config.ghostty"),
+			)
+		}
+		if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+			paths = append(paths,
+				filepath.Join(home, "Library/Application Support/com.mitchellh.ghostty/config"),
+				filepath.Join(home, "Library/Application Support/com.mitchellh.ghostty/config.ghostty"),
+			)
+		}
+		for _, path := range paths {
+			content := readText(path)
+			if content == "" {
+				continue
+			}
+			var fileFamily string
+			for _, line := range strings.Split(content, "\n") {
 				key, v, ok := strings.Cut(line, "=")
 				if !ok {
 					continue
@@ -26,10 +37,19 @@ func (s *system) terminalFont() string {
 				v = strings.Trim(strings.TrimSpace(v), `"`)
 				switch strings.TrimSpace(key) {
 				case "font-family":
-					family = first(family, v)
+					if v == "" {
+						fileFamily = ""
+					} else {
+						fileFamily = first(fileFamily, v)
+					}
 				case "font-size":
-					size = v
+					if v != "" {
+						size = v
+					}
 				}
+			}
+			if fileFamily != "" {
+				family = fileFamily
 			}
 		}
 	case "apple_terminal", "terminal":

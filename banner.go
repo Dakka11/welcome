@@ -105,14 +105,18 @@ func glyphs(name, text string, width int) []string {
 			lines[i].WriteString(line)
 		}
 	}
-	var result []string
+	raw := make([]string, len(lines))
 	for i := range lines {
-		line := lines[i].String()
-		if strings.TrimSpace(line) != "" {
-			result = append(result, line)
-		}
+		raw[i] = lines[i].String()
 	}
-	return result
+	start, end := 0, len(raw)
+	for start < end && strings.TrimSpace(raw[start]) == "" {
+		start++
+	}
+	for end > start && strings.TrimSpace(raw[end-1]) == "" {
+		end--
+	}
+	return raw[start:end]
 }
 
 func bannerLines(text string, columns, width int) []string {
@@ -131,6 +135,10 @@ func bannerLines(text string, columns, width int) []string {
 	return termtext.Fold(text, width)
 }
 
+func rgb256(r, g, b int) int {
+	return 16 + 36*(r*6/256) + 6*(g*6/256) + (b*6/256)
+}
+
 func (s *screen) banner(text string, columns int) {
 	phase := rand.Float64() * 2 * math.Pi
 	for y, line := range bannerLines(text, columns, s.width) {
@@ -144,8 +152,17 @@ func (s *screen) banner(text string, columns int) {
 		x := phase + float64(y)*0.10
 		for state := -1; line != ""; {
 			cluster, rest, cells, next := uniseg.FirstGraphemeClusterInString(line, state)
-			rgb := func(offset float64) int { return int(math.Sin(x+offset)*127 + 128) }
-			fmt.Fprintf(s, "\x1b[38;2;%d;%d;%dm%s\x1b[39m", rgb(0), rgb(2*math.Pi/3), rgb(4*math.Pi/3), cluster)
+			if cluster == " " {
+				s.WriteByte(' ')
+			} else {
+				rgb := func(offset float64) int { return int(math.Sin(x+offset)*127 + 128) }
+				r, g, b := rgb(0), rgb(2*math.Pi/3), rgb(4*math.Pi/3)
+				if s.trueColor {
+					fmt.Fprintf(s, "\x1b[38;2;%d;%d;%dm%s\x1b[39m", r, g, b, cluster)
+				} else {
+					fmt.Fprintf(s, "\x1b[38;5;%dm%s\x1b[39m", rgb256(r, g, b), cluster)
+				}
+			}
 			x += float64(cells) * 0.10 / 3
 			line, state = rest, next
 		}

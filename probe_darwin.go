@@ -28,7 +28,7 @@ func terminalOwner() string {
 		}
 		name := strings.ToLower(strings.TrimPrefix(unix.ByteSliceToString(p.Proc.P_comm[:]), "-"))
 		switch name {
-		case "login", "zsh", "bash", "sh", "fish", "dash", "ksh", "nu":
+		case "login", "zsh", "bash", "sh", "fish", "dash", "ksh", "nu", "tcsh", "csh", "elvish", "tmux", "screen", "zellij":
 			pid = int(p.Eproc.Ppid)
 		default:
 			return name
@@ -56,9 +56,17 @@ func (s *system) probe(jobs *queryGroup) {
 	s.cpuMHz = int(hz / 1000000)
 	s.shell = first(s.shell, "zsh")
 	if filepath.Base(s.shell) == "zsh" {
-		dirs, _ := filepath.Glob("/usr/share/zsh/[0-9]*/functions")
-		if len(dirs) == 1 {
-			s.shellVersion = filepath.Base(filepath.Dir(dirs[0]))
+		var globs []string
+		if filepath.IsAbs(s.shell) {
+			prefix := filepath.Dir(filepath.Dir(s.shell))
+			globs = append(globs, filepath.Join(prefix, "share/zsh/[0-9]*/functions"))
+		}
+		globs = append(globs, "/usr/share/zsh/[0-9]*/functions")
+		for _, pattern := range globs {
+			if dirs, _ := filepath.Glob(pattern); len(dirs) == 1 {
+				s.shellVersion = filepath.Base(filepath.Dir(dirs[0]))
+				break
+			}
 		}
 	}
 	s.terminal = terminalOwner()

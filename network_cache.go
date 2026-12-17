@@ -59,7 +59,7 @@ func cached(path string) string {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || !owned(info) || info.Size() > 4096 {
+	if err != nil || !info.Mode().IsRegular() || !owned(info) || info.Mode().Perm()&0077 != 0 || info.Size() > 4096 {
 		return ""
 	}
 	if age := time.Since(info.ModTime()); age < 0 || age >= cacheTTL {

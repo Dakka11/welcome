@@ -94,13 +94,15 @@ func (s *system) renderCard(network []row, terminalFont string) card {
 	if s.packages != "" {
 		c.add("Packages", s.packages, accent, value)
 	}
-	shell := filepath.Base(first(s.shell, "sh"))
-	version := s.shellVersion
+	shell := strings.TrimSpace(sanitize(filepath.Base(first(s.shell, "sh"))))
+	version := strings.TrimSpace(sanitize(s.shellVersion))
 	if shell == "zsh" {
-		version = first(os.Getenv("ZSH_VERSION"), version)
+		version = first(strings.TrimSpace(sanitize(os.Getenv("ZSH_VERSION"))), version)
 	}
 	c.add("Shell", join(shell, " ", version), blue, value)
-	c.add("Terminal", join(first(os.Getenv("TERM_PROGRAM"), os.Getenv("TERM"), "Terminal"), " ", os.Getenv("TERM_PROGRAM_VERSION")), blue, value)
+	termProg := strings.TrimSpace(sanitize(first(os.Getenv("TERM_PROGRAM"), os.Getenv("TERM"), "Terminal")))
+	termVer := strings.TrimSpace(sanitize(os.Getenv("TERM_PROGRAM_VERSION")))
+	c.add("Terminal", join(termProg, " ", termVer), blue, value)
 	if terminalFont != "" {
 		c.add("Term Font", terminalFont, blue, value)
 	}
@@ -116,7 +118,7 @@ func (s *system) renderCard(network []row, terminalFont string) card {
 	}
 	c.hardware(s)
 	c.rows = append(c.rows, network...)
-	c.add("Locale", first(os.Getenv("LC_ALL"), os.Getenv("LC_CTYPE"), os.Getenv("LANG"), "C"), magenta, value)
+	c.add("Locale", first(strings.TrimSpace(sanitize(first(os.Getenv("LC_ALL"), os.Getenv("LC_CTYPE"), os.Getenv("LANG")))), "C"), magenta, value)
 	c.add("Colors", "", magenta, s.osColor)
 	return c
 }
@@ -209,7 +211,12 @@ func (c *card) hardware(s *system) {
 	memText, memPercent := unavailable, 0
 	if s.used != nil && s.memory > 0 {
 		memPercent = int(*s.used * 100 / s.memory)
-		memText = fmt.Sprintf("%.1f/%d GB · %d%%", float64(*s.used)/gib, (s.memory+gib/2)/gib, memPercent)
+		if s.memory < gib {
+			const mib = 1 << 20
+			memText = fmt.Sprintf("%d/%d MiB · %d%%", *s.used/mib, max(int64(1), (s.memory+mib/2)/mib), memPercent)
+		} else {
+			memText = fmt.Sprintf("%.1f/%d GiB · %d%%", float64(*s.used)/gib, (s.memory+gib/2)/gib, memPercent)
+		}
 	}
 	c.rows = append(c.rows, resource("CPU Use", cpuText, cpuPercent, 85, "┌"), resource("Memory", memText, memPercent, 90, "├"), s.disk.row())
 	c.add("Thermal", first(s.thermal, unavailable), green, s.thermalColor)

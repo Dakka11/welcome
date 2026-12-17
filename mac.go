@@ -34,7 +34,7 @@ func (s *system) macVersion(version, build string) {
 		gradient: []color{accent, blue, indigo, cobalt, periwinkle, violet, purple, magenta, pink},
 	}
 	major, _, _ := strings.Cut(version, ".")
-	name := "macOS"
+	name := ""
 	s.osColor = value
 	switch major {
 	case "26":
@@ -50,7 +50,7 @@ func (s *system) macVersion(version, build string) {
 	case "11":
 		name, s.osColor = "Big Sur", blue
 	}
-	s.osName = fmt.Sprintf("macOS %s %s (%s) %s", name, version, first(build, "unknown"), s.arch)
+	s.osName = fmt.Sprintf("%s %s (%s) %s", join("macOS", " ", name), version, first(build, "unknown"), s.arch)
 }
 
 func brewPackages() string {

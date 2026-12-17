@@ -7,10 +7,100 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
 )
+
+func dmiValue(path string) string {
+	v := strings.TrimSpace(readText(path))
+	switch strings.ToLower(v) {
+	case "", "to be filled by o.e.m.", "default string", "system product name",
+		"system manufacturer", "system version", "not specified", "none", "n/a",
+		"unknown", "chassis":
+		return ""
+	}
+	return v
+}
+
+func readOSRelease() map[string]string {
+	var text string
+	if path := os.Getenv("WELCOME_OS_RELEASE_FILE"); path != "" {
+		text = readText(path)
+	} else {
+		text = first(readText("/etc/os-release"), readText("/usr/lib/os-release"))
+	}
+	release := map[string]string{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok {
+			release[k] = strings.Trim(v, `"'`)
+		}
+	}
+	return release
+}
+
+func linuxMaxCPUMHz(sys string) int {
+	var maxKHz int64
+	for _, pattern := range []string{
+		"devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq",
+		"devices/system/cpu/cpu*/cpufreq/scaling_max_freq",
+	} {
+		files, _ := filepath.Glob(filepath.Join(sys, pattern))
+		for _, path := range files {
+			if khz, ok := number(readText(path)); ok {
+				maxKHz = max(maxKHz, khz)
+			}
+		}
+		if maxKHz > 0 {
+			break
+		}
+	}
+	return int(maxKHz / 1000)
+}
+
+func linuxThermal(sys string) (string, color) {
+	var hottest int64
+	zones, _ := filepath.Glob(filepath.Join(sys, "class/thermal/thermal_zone*/temp"))
+	for _, path := range zones {
+		if temp, ok := number(readText(path)); ok && temp > 0 && temp < 150000 {
+			hottest = max(hottest, temp)
+		}
+	}
+	if hottest == 0 {
+		var preferred, fallback int64
+		hwmons, _ := filepath.Glob(filepath.Join(sys, "class/hwmon/hwmon*"))
+		for _, dir := range hwmons {
+			name := strings.ToLower(readText(filepath.Join(dir, "name")))
+			isCPU := name == "coretemp" || name == "k10temp" || name == "zenpower" || name == "cpu_thermal" || name == "acpitz"
+			inputs, _ := filepath.Glob(filepath.Join(dir, "temp*_input"))
+			for _, path := range inputs {
+				if temp, ok := number(readText(path)); ok && temp > 0 && temp < 150000 {
+					fallback = max(fallback, temp)
+					if isCPU {
+						preferred = max(preferred, temp)
+					}
+				}
+			}
+		}
+		hottest = preferred
+		if hottest == 0 {
+			hottest = fallback
+		}
+	}
+	if hottest <= 0 {
+		return "", muted
+	}
+	c := success
+	if hottest >= 85000 {
+		c = warning
+	}
+	return fmt.Sprintf("%d°C", hottest/1000), c
+}
 
 func (s *system) probe(jobs *queryGroup) {
 	proc := first(os.Getenv("WELCOME_PROC_ROOT"), "/proc")
@@ -31,12 +121,7 @@ func (s *system) probe(jobs *queryGroup) {
 	if s.shell == "" {
 		s.shell = readText(filepath.Join(proc, strconv.Itoa(os.Getppid()), "comm"))
 	}
-	release := map[string]string{}
-	for _, line := range strings.Split(readText(first(os.Getenv("WELCOME_OS_RELEASE_FILE"), "/etc/os-release")), "\n") {
-		if k, v, ok := strings.Cut(line, "="); ok {
-			release[k] = strings.Trim(v, `"'`)
-		}
-	}
+	release := readOSRelease()
 	s.osName = first(release["NAME"], "Linux") + " " + first(release["VERSION_ID"], "rolling")
 	if code := []rune(release["VERSION_CODENAME"]); len(code) > 0 {
 		code[0] = unicode.ToUpper(code[0])
@@ -46,8 +131,8 @@ func (s *system) probe(jobs *queryGroup) {
 	s.osColor, s.logo.compact = linuxArt(strings.ToLower(release["ID"]))
 	s.logo.gradient = []color{s.osColor, accent, blue, indigo, purple}
 	dmi := filepath.Join(sys, "devices/virtual/dmi/id")
-	s.model = readText(filepath.Join(dmi, "product_name"))
-	s.modelID = readText(filepath.Join(dmi, "sys_vendor"))
+	s.model = first(dmiValue(filepath.Join(dmi, "product_name")), dmiValue(filepath.Join(dmi, "board_name")))
+	s.modelID = first(dmiValue(filepath.Join(dmi, "sys_vendor")), dmiValue(filepath.Join(dmi, "board_vendor")))
 	if s.model == "" {
 		s.model, s.modelID = readText(filepath.Join(proc, "device-tree/model")), "Device Tree"
 	}
@@ -55,7 +140,7 @@ func (s *system) probe(jobs *queryGroup) {
 		s.model, s.modelID = "Linux system", s.arch
 	}
 	info := readText(filepath.Join(proc, "cpuinfo"))
-	s.chip = field(info, "Hardware", "model name")
+	s.chip = field(info, "Hardware", "model name", "Processor", "cpu model")
 	cores := map[string]bool{}
 	logical := 0
 	for _, cpu := range strings.Split(info, "\n\n") {
@@ -71,21 +156,9 @@ func (s *system) probe(jobs *queryGroup) {
 	} else if logical > 0 {
 		s.cores = strconv.Itoa(logical)
 	}
-	mhz, _ := number(readText(filepath.Join(sys, "devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")))
-	s.cpuMHz = int(mhz / 1000)
+	s.cpuMHz = linuxMaxCPUMHz(sys)
 	s.load = loadAvg(readText(filepath.Join(proc, "loadavg")))
-	var hottest int64
-	zones, _ := filepath.Glob(filepath.Join(sys, "class/thermal/thermal_zone*/temp"))
-	for _, path := range zones {
-		temp, _ := number(readText(path))
-		hottest = max(hottest, temp)
-	}
-	if hottest > 0 {
-		s.thermal, s.thermalColor = fmt.Sprintf("%d°C", hottest/1000), success
-		if hottest >= 85000 {
-			s.thermalColor = warning
-		}
-	}
+	s.thermal, s.thermalColor = linuxThermal(sys)
 }
 
 func (s *system) linuxMemory(proc string) {
@@ -135,47 +208,104 @@ func ticks(stat string) (total, idle int64) {
 	return total, idle
 }
 
-func linuxPackages() string {
-	if status := readText("/var/lib/dpkg/status"); status != "" {
-		return fmt.Sprintf("%d dpkg", strings.Count(status, "Status: install ok installed")+strings.Count(status, "Status: hold ok installed"))
-	}
-	for _, path := range []string{"/usr/lib/sysimage/rpm/rpmdb.sqlite", "/var/lib/rpm/rpmdb.sqlite"} {
-		if count := sqlitePackages(path, "rpm"); count != "" {
-			return count
+func linuxBrewCount() string {
+	for _, prefix := range []string{os.Getenv("HOMEBREW_PREFIX"), "/home/linuxbrew/.linuxbrew"} {
+		if prefix == "" {
+			continue
 		}
-	}
-	if dirs, err := os.ReadDir("/var/lib/pacman/local"); err == nil {
+		entries, err := os.ReadDir(filepath.Join(prefix, "Cellar"))
+		if err != nil {
+			continue
+		}
 		n := 0
-		for _, entry := range dirs {
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
 			if entry.IsDir() {
 				n++
+			} else if entry.Type()&os.ModeSymlink != 0 {
+				if info, err := os.Stat(filepath.Join(prefix, "Cellar", entry.Name())); err == nil && info.IsDir() {
+					n++
+				}
 			}
 		}
-		return fmt.Sprintf("%d pacman", n)
-	}
-	if db := readText("/lib/apk/db/installed"); db != "" {
-		return fmt.Sprintf("%d apk", strings.Count("\n"+db, "\nP:"))
+		if n > 0 {
+			return fmt.Sprintf("%d brew", n)
+		}
 	}
 	return ""
+}
+
+func linuxPackages() string {
+	var parts []string
+	if status := readText("/var/lib/dpkg/status"); status != "" {
+		parts = append(parts, fmt.Sprintf("%d dpkg", strings.Count(status, "Status: install ok installed")+strings.Count(status, "Status: hold ok installed")))
+	} else {
+		for _, path := range []string{"/usr/lib/sysimage/rpm/rpmdb.sqlite", "/var/lib/rpm/rpmdb.sqlite"} {
+			if count := sqlitePackages(path, "rpm"); count != "" {
+				parts = append(parts, count)
+				break
+			}
+		}
+	}
+	if len(parts) == 0 {
+		if dirs, err := os.ReadDir("/var/lib/pacman/local"); err == nil {
+			n := 0
+			for _, entry := range dirs {
+				if entry.IsDir() {
+					n++
+				}
+			}
+			parts = append(parts, fmt.Sprintf("%d pacman", n))
+		} else if db := readText("/lib/apk/db/installed"); db != "" {
+			parts = append(parts, fmt.Sprintf("%d apk", strings.Count("\n"+db, "\nP:")))
+		}
+	}
+	if brew := linuxBrewCount(); brew != "" {
+		parts = append(parts, brew)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func linuxGPU(drm string) string {
+	cards, _ := filepath.Glob(filepath.Join(drm, "card[0-9]*/device"))
+	sort.Strings(cards)
+	var fallback string
+	for _, dev := range cards {
+		if name := readText(filepath.Join(dev, "product_name")); name != "" {
+			return name
+		}
+		for _, line := range strings.Split(readText(filepath.Join(dev, "uevent")), "\n") {
+			if driver, ok := strings.CutPrefix(line, "DRIVER="); ok && driver != "" {
+				if driver != "simple-framebuffer" {
+					return driver
+				}
+				fallback = first(fallback, driver)
+			}
+		}
+	}
+	return fallback
 }
 
 func (s *system) linuxDesktop(sys string) {
 	s.wm = first(os.Getenv("XDG_CURRENT_DESKTOP"), os.Getenv("DESKTOP_SESSION"))
 	s.theme = os.Getenv("GTK_THEME")
-	home, _ := os.UserHomeDir()
-	config := first(os.Getenv("XDG_CONFIG_HOME"), filepath.Join(home, ".config"))
-	settings := readText(filepath.Join(config, "gtk-3.0/settings.ini"))
-	for _, line := range strings.Split(settings, "\n") {
-		k, v, _ := strings.Cut(line, "=")
-		switch strings.TrimSpace(k) {
-		case "gtk-theme-name":
-			s.theme = first(s.theme, strings.TrimSpace(v))
-		case "gtk-font-name":
-			s.font = strings.TrimSpace(v)
+	if config := xdgConfigDir(); config != "" {
+		settings := readText(filepath.Join(config, "gtk-3.0/settings.ini"))
+		for _, line := range strings.Split(settings, "\n") {
+			k, v, _ := strings.Cut(line, "=")
+			switch strings.TrimSpace(k) {
+			case "gtk-theme-name":
+				s.theme = first(s.theme, strings.TrimSpace(v))
+			case "gtk-font-name":
+				s.font = strings.TrimSpace(v)
+			}
 		}
 	}
 	drm := filepath.Join(sys, "class/drm")
 	outputs, _ := filepath.Glob(filepath.Join(drm, "card*-*/status"))
+	sort.Strings(outputs)
 	for _, path := range outputs {
 		if readText(path) != "connected" {
 			continue
@@ -186,15 +316,7 @@ func (s *system) linuxDesktop(sys string) {
 		rate, _ := strconv.ParseFloat(readText(filepath.Join(dir, "vrefresh")), 64)
 		s.addDisplay(name, pixels, rate, len(s.displays) == 0)
 	}
-	dev := filepath.Join(drm, "card0/device")
-	s.gpu = readText(filepath.Join(dev, "product_name"))
-	if s.gpu == "" {
-		for _, line := range strings.Split(readText(filepath.Join(dev, "uevent")), "\n") {
-			if driver, ok := strings.CutPrefix(line, "DRIVER="); ok {
-				s.gpu = driver
-			}
-		}
-	}
+	s.gpu = linuxGPU(drm)
 }
 
 func linuxArt(id string) (color, string) {

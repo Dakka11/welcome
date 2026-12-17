@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -62,13 +63,30 @@ func TestBannerConfig(t *testing.T) {
 	}
 	custom := filepath.Join(root, "custom.json")
 	t.Setenv("WELCOME_CONFIG", custom)
-	for _, input := range []string{`{"banner":"\u001b[2J"}`, `{"banner":"   "}`, `{`} {
+	for _, input := range []string{
+		`{"banner":"\u001b[2J"}`, `{"banner":"   "}`, `{`,
+		`{"network":{"enable":false}}`, `{"unknown":true}`, `null`, `[]`, `{} {}`,
+	} {
 		if err := os.WriteFile(custom, []byte(input), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := loadConfig(options{}); err == nil {
 			t.Errorf("accepted %q", input)
 		}
+	}
+	// Reject config files larger than 64 KiB.
+	oversize := `{"banner":"` + strings.Repeat("a", 65536) + `"}`
+	if err := os.WriteFile(custom, []byte(oversize), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadConfig(options{}); err == nil {
+		t.Errorf("accepted >64 KiB config")
+	}
+	// Relative XDG_CONFIG_HOME must be ignored per XDG spec.
+	t.Setenv("WELCOME_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", "relative/path")
+	if dir := xdgConfigDir(); dir != "" && !filepath.IsAbs(dir) {
+		t.Errorf("xdgConfigDir returned relative path %q", dir)
 	}
 }
 
@@ -221,4 +239,218 @@ func TestSystemFormatting(t *testing.T) {
 	if got := (diskStats{10 * gib, 9 * gib, gib}).row(); got.text != "9.00/10.00 GiB" || got.textColor != warning {
 		t.Errorf("disk: %+v", got)
 	}
+	// Memory uses GiB for >=1 GiB and MiB for <1 GiB.
+	var small system
+	small.memory = 512 << 20
+	small.availableMemory(256 << 20)
+	var smallCard card
+	smallCard.hardware(&small)
+	foundMem := ""
+	for _, r := range smallCard.rows {
+		if r.key == "Memory" {
+			foundMem = r.text
+		}
+	}
+	if foundMem != "256/512 MiB · 50%" {
+		t.Errorf("sub-GiB memory = %q", foundMem)
+	}
+	var big system
+	big.memory = 16 * gib
+	big.availableMemory(8 * gib)
+	var bigCard card
+	bigCard.hardware(&big)
+	for _, r := range bigCard.rows {
+		if r.key == "Memory" && r.text != "8.0/16 GiB · 50%" {
+			t.Errorf("GiB memory = %q", r.text)
+		}
+	}
+	if got := loadAvg("{ 1.25 1.10 0.95 }"); got != "1m: 1.25 · 5m: 1.10 · 15m: 0.95" {
+		t.Errorf("loadAvg = %q", got)
+	}
+	if got := loadAvg("invalid"); got != "" {
+		t.Errorf("invalid loadAvg = %q", got)
+	}
+	if got := field("a: 1\nmodel name : Test CPU\n", "Hardware", "model name"); got != "Test CPU" {
+		t.Errorf("field = %q", got)
+	}
+	for in, want := range map[string]string{
+		"arm64": "ARM64", "aarch64": "ARM64", "x86_64": "x86-64", "amd64": "x86-64",
+		"i686": "x86", "armv6l": "ARMv6", "armv7l": "ARMv7", "ppc64le": "PowerPC 64 LE",
+		"ppc64": "PowerPC 64", "riscv64": "RISC-V 64", "s390x": "IBM Z", "": "unknown",
+	} {
+		if got := architecture(in); got != want {
+			t.Errorf("architecture(%q) = %q, want %q", in, got, want)
+		}
+	}
+	var disp system
+	disp.addDisplay("Main", "3840x2160", 60, true)
+	disp.addDisplay("", "invalid", 60, false)
+	if len(disp.displays) != 1 || disp.displays[0].key != "Display (Main)" || disp.displays[0].text != "3840×2160 @ 60Hz *" {
+		t.Errorf("addDisplay: %+v", disp.displays)
+	}
+	// CPU sampling helper.
+	ticks := [][2]int64{{100, 50}, {200, 100}}
+	idx := 0
+	read := func() (int64, int64) {
+		v := ticks[idx]
+		idx++
+		return v[0], v[1]
+	}
+	st := sample(read)
+	if u := st.usage(read); u == nil || *u != 50.0 {
+		t.Errorf("cpu usage = %v", u)
+	}
+}
+
+func TestBannerInteriorBlankAndColors(t *testing.T) {
+	// Interior blank lines in punctuation glyphs (e.g., ':' and '!') must be preserved.
+	lines := glyphs("mono12", ":", 80)
+	hasBlank := false
+	for _, l := range lines {
+		if strings.TrimSpace(l) == "" {
+			hasBlank = true
+			break
+		}
+	}
+	if !hasBlank {
+		t.Fatalf("colon glyph lost its interior blank row: %q", lines)
+	}
+
+	// 256-color fallback omits 24-bit RGB escapes and does not wrap plain spaces.
+	s256 := screen{width: 40, color: true, trueColor: false}
+	s256.banner("Hi", 42)
+	out256 := s256.String()
+	if strings.Contains(out256, "\x1b[38;2;") {
+		t.Fatalf("256-color banner emitted truecolor ANSI: %q", out256)
+	}
+	if !strings.Contains(out256, "\x1b[38;5;") {
+		t.Fatalf("256-color banner missing 256-color ANSI: %q", out256)
+	}
+	if strings.Contains(out256, "m \x1b[39m") {
+		t.Fatalf("banner wrapped plain spaces in ANSI escapes: %q", out256)
+	}
+
+	// Truecolor emits 24-bit RGB escapes when enabled.
+	sRGB := screen{width: 40, color: true, trueColor: true}
+	sRGB.banner("Hi", 42)
+	if !strings.Contains(sRGB.String(), "\x1b[38;2;") {
+		t.Fatalf("truecolor banner missing RGB ANSI: %q", sRGB.String())
+	}
+}
+
+func TestPrintableAndSanitize(t *testing.T) {
+	if printable("d\xe9cembre") || printable("\xff") || printable("a\nb") || printable("") {
+		t.Error("printable accepted invalid UTF-8, control chars, or empty string")
+	}
+	if !printable("décembre · 東京") {
+		t.Error("printable rejected valid UTF-8")
+	}
+	got := sanitize("\x1b[31mred\x1b[0m\t\x1b]0;title\aok\r\n\xffé")
+	if got != "red ok  é" {
+		t.Errorf("sanitize = %q, want %q", got, "red ok  é")
+	}
+}
+
+func TestMacVersionAndBrewPackages(t *testing.T) {
+	var s system
+	s.arch = "ARM64"
+	s.macVersion("27.0", "26A100")
+	if s.osName != "macOS 27.0 (26A100) ARM64" {
+		t.Errorf("unmapped macOS version = %q", s.osName)
+	}
+	s.macVersion("26.1", "25B10")
+	if s.osName != "macOS Tahoe 26.1 (25B10) ARM64" {
+		t.Errorf("mapped macOS version = %q", s.osName)
+	}
+
+	prefix := t.TempDir()
+	t.Setenv("HOMEBREW_PREFIX", prefix)
+	for _, dir := range []string{"Cellar/git", "Cellar/go", "Cellar/.hidden", "Caskroom/ghostty", "Caskroom/.metadata"} {
+		if err := os.MkdirAll(filepath.Join(prefix, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(prefix, "realpkg")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(prefix, "Cellar/linked")); err != nil {
+		t.Fatal(err)
+	}
+	if got := brewPackages(); got != "3 brew · 1 casks" {
+		t.Errorf("brewPackages = %q, want %q", got, "3 brew · 1 casks")
+	}
+}
+
+func TestTerminalFont(t *testing.T) {
+	xdg := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	t.Setenv("HOME", home)
+
+	gdir := filepath.Join(xdg, "ghostty")
+	if err := os.MkdirAll(gdir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gdir, "config"), []byte("# comment\nfont-family = \"JetBrains Mono\"\nfont-family = Fallback\nfont-size = 13\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := system{terminal: "ghostty"}
+	if got := s.terminalFont(); got != "JetBrains Mono (13pt)" {
+		t.Errorf("ghostty single file = %q", got)
+	}
+	// Later config file overrides both family and size.
+	if err := os.WriteFile(filepath.Join(gdir, "config.ghostty"), []byte("font-family = Iosevka\nfont-size = 15\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.terminalFont(); got != "Iosevka (15pt)" {
+		t.Errorf("ghostty override file = %q", got)
+	}
+
+	term := system{terminal: "Apple_Terminal", terminalFamily: "SF Mono", terminalSize: "12"}
+	if got := term.terminalFont(); got != "SF Mono (12pt)" {
+		t.Errorf("apple terminal font = %q", got)
+	}
+}
+
+func TestCLIRun(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"--help"}, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "--no-cache") {
+		t.Fatalf("--help: code=%d out=%q err=%q", code, out.String(), errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--version"}, &out, &errBuf); code != 0 || !strings.HasPrefix(out.String(), "welcome ") {
+		t.Fatalf("--version: code=%d out=%q", code, out.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--bogus"}, &out, &errBuf); code != 2 || !strings.Contains(errBuf.String(), "unexpected argument") {
+		t.Fatalf("invalid option: code=%d err=%q", code, errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--config", filepath.Join(t.TempDir(), "missing.json")}, &out, &errBuf); code != 1 {
+		t.Fatalf("missing config: code=%d err=%q", code, errBuf.String())
+	}
+
+	// End-to-end offline greeting with tainted env vars and fixed uptime.
+	t.Setenv("WELCOME_CONFIG", "")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("WELCOME_UPTIME_SECONDS", "3660")
+	t.Setenv("USER", "alice\x1b[31m")
+	t.Setenv("HOST", "box\nline.local")
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--offline", "--no-color", "--no-clear", "--width", "60"}, &out, &errBuf); code != 0 {
+		t.Fatalf("offline run: code=%d err=%q", code, errBuf.String())
+	}
+	text := out.String()
+	if strings.Contains(text, "\x1b") {
+		t.Fatalf("ANSI leaked into --no-color output: %q", text)
+	}
+	if !strings.Contains(text, "Welcome back, alice") || !strings.Contains(text, "alice@box line") || !strings.Contains(text, "1 hour · 1 minute") {
+		t.Fatalf("unexpected greeting output:\n%s", text)
+	}
+	checkScreenWidth(t, text, 58)
 }
