@@ -1,6 +1,7 @@
 #!/bin/sh
 # Sourced by package.sh after VERSION validation. The installer leaves naming
 # to nFPM; only published assets need names suitable for GitHub and SHA256SUMS.
+: "${VERSION:?}"
 linux_arches='amd64 arm64'
 
 # nFPM normalizes short versions and replaces hyphens within a prerelease
@@ -48,6 +49,7 @@ package_name() {
 }
 
 release_assets() {
+    # shellcheck disable=SC2086
     for arch in $linux_arches; do
         archive_name linux "$arch"
         for format in deb rpm archlinux; do package_name "$format" "$arch"; done
@@ -64,6 +66,7 @@ verify_assets() (
     cd "$1" || exit 1
     expected=$(release_assets)
     count=0
+    # shellcheck disable=SC2086
     for file in $expected; do
         if [ ! -f "$file" ] || [ ! -s "$file" ] || [ -L "$file" ]; then
             echo "Missing or invalid release asset: $file" >&2
@@ -85,6 +88,7 @@ verify_assets() (
 # These tools are required only on the Linux assembly host.
 verify_linux() (
     cd "$1" || exit 1
+    # shellcheck disable=SC2086
     for arch in $linux_arches; do
         native=$(native_arch "$arch")
         deb=$(package_name deb "$arch")

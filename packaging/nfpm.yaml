@@ -4,10 +4,10 @@ release: 1
 arch: ${TARGET_ARCH}
 platform: linux
 section: utils
-maintainer: Local administrator <root@localhost>
+maintainer: Dakka11 <welcome@users.noreply.github.com>
 description: Configurable terminal greeting with native system and network statistics
 homepage: https://github.com/Dakka11/welcome
-license: LicenseRef-Proprietary
+license: MIT
 contents:
   - src: welcome
     dst: /usr/bin/welcome

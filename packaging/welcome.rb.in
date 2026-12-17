@@ -1,6 +1,7 @@
 class Welcome < Formula
   desc "Configurable terminal greeting with native system and network statistics"
   homepage "https://github.com/Dakka11/welcome"
+  license "MIT"
   url "file://#{__dir__}/welcome-@VERSION@.tar.gz"
   version "@VERSION@"
   sha256 "@SHA256@"
@@ -18,6 +19,7 @@ class Welcome < Formula
   end
 
   test do
+    assert_match "welcome #{version}", shell_output("#{bin}/welcome --version")
     ENV["WELCOME_OFFLINE"] = "1"
     ENV["COLUMNS"] = "100"
     output = shell_output(bin/"welcome")

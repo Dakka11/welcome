@@ -44,7 +44,9 @@ install_repository() {
             ;;
     esac
 
-    work=$(mktemp -d /tmp/welcome-repo.XXXXXXXX)
+    tmp=${TMPDIR:-/tmp}
+    case $tmp in /*) ;; *) fail 'TMPDIR must be an absolute path' ;; esac
+    work=$(mktemp -d "$tmp/welcome-repo.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT
     curl -qfsSL --proto '=https' "$base/welcome.asc" -o "$work/key"
     printf '%s  %s\n' "$key_sha" "$work/key" | sha256sum -c - >/dev/null || fail 'repository key mismatch'
@@ -74,7 +76,7 @@ EOF
             as_root install -Dm644 "$work/repo" "/etc/yum.repos.d/$repo.repo"
             # DNF 5 leaves an older installed package untouched on "install".
             action=install
-            if rpm -q welcome >/dev/null; then action=upgrade; fi
+            if rpm -q welcome >/dev/null 2>&1; then action=upgrade; fi
             as_root dnf -y --refresh --repo="$repo" "$action" welcome
             ;;
         pacman)

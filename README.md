@@ -34,7 +34,7 @@ Example of `welcome --offline --no-color --width 90` on macOS. The layout is rea
 │        "cooc*"    "*coo'         GPU:       Apple M2 (10) @ 1.40 GHz [Integrated]    │
 │                                  Load Avg:  1m: 1.25 · 5m: 1.10 · 15m: 0.95          │
 │                                  CPU Use:          ┌ ███░░░░░░░░░             25.0%  │
-│                                  Memory:           ├ ██████░░░░░░   8.0/16 GB · 50%  │
+│                                  Memory:           ├ ██████░░░░░░  8.0/16 GiB · 50%  │
 │                                  Disk (/):         └ ████░░░░░░░░ 150.00/460.00 GiB  │
 │                                  Thermal:   Nominal                                  │
 │                                  Local IP (Ethernet/en0): 192.0.2.10/24              │
@@ -123,7 +123,7 @@ The [installer](install.sh) runs code from a moving branch. To inspect it first,
 | Fedora and compatible RPM systems | `dnf` | DNF, RPM, and the same Linux build tools. |
 | Arch Linux | `pacman` | pacman and the same Linux build tools. |
 
-On Linux, the installer checks for `apt-get`, `dnf`, `pacman`, then `brew`. To choose a manager explicitly, replace `| sh` with `| sh -s -- brew`, `| sh -s -- apt`, `| sh -s -- dnf`, or `| sh -s -- pacman`. The Linux package paths build only the host architecture (AMD64 or ARM64). They use an installed `nfpm` or build [nFPM](https://github.com/goreleaser/nfpm) v2.49.2 with Go 1.27.4 or automatic toolchain selection. Only the final package installation uses sudo. Temporary source and build files are removed on exit.
+On Linux, the installer checks for `apt-get`, `dnf`, `pacman`, then `brew`. To choose a manager explicitly, replace `| sh` with `| sh -s -- brew`, `| sh -s -- apt`, `| sh -s -- dnf`, or `| sh -s -- pacman`. The Linux package paths build only the host architecture (AMD64 or ARM64). They use an installed `nfpm` or build [nFPM](https://github.com/goreleaser/nfpm) v2.49.2 with Go 1.27.5 or automatic toolchain selection. Only the final package installation uses sudo. Temporary source and build files are removed on exit.
 
 For development only, the separate [source formula](Formula/welcome.rb) builds `main` with Go instead of installing a stable release:
 
@@ -162,6 +162,8 @@ welcome -c ./work.json --width=60 --no-color
 | `-c`, `--config FILE` | Read this file instead of `WELCOME_CONFIG` or the default paths. |
 | `-b`, `--banner TEXT` | Override the banner with nonblank, printable, single-line text. |
 | `-o`, `--offline` | Skip public requests and cached results. Local addresses may still appear. |
+| `--online` | Enable public lookups for this run even when disabled in config or `WELCOME_OFFLINE`. |
+| `--no-cache` | Bypass the public lookup cache (neither read nor write cache files). |
 | `-w`, `--width N` | Use N terminal columns instead of `COLUMNS` or automatic detection. The frame stays within 34–88 cells. |
 | `--no-color` | Disable ANSI colors without changing screen clearing. |
 | `--no-clear` | Preserve the screen and scrollback. |
@@ -193,7 +195,7 @@ In a capable terminal, `welcome` clears the screen and scrollback before drawing
 1. `$XDG_CONFIG_HOME/welcome/config.json`, or `~/.config/welcome/config.json` when `XDG_CONFIG_HOME` is unset or empty.
 2. `welcome.json` in the current working directory.
 
-If neither exists, built-in defaults apply. Files must be regular files of at most 64 KiB. Invalid JSON, an invalid banner, or an unreadable selected file causes `welcome` to exit with an error.
+If neither exists, built-in defaults apply. Files must be regular files of at most 64 KiB. Invalid JSON, unknown fields, an invalid banner, or an unreadable selected file causes `welcome` to exit with an error.
 
 For a custom greeting with no public requests, save this as your user configuration:
 
@@ -223,11 +225,11 @@ At a frame width of 82 cells or more (84 terminal columns), the logo appears bes
 
 ## Network and privacy
 
-On a cache miss, `welcome` uses HTTPS to query `api.ipify.org` for IPv4, `api6.ipify.org` for IPv6, and `ipwho.is` for location. Provider lookups send each resolved public address to `ipwho.is`. Location is independent of the IPv4 and IPv6 switches. A VPN or proxy can change the reported results.
+On a cache miss, `welcome` uses HTTPS to query `api.ipify.org` for IPv4, `api6.ipify.org` for IPv6, and `ipwho.is` for location. Provider lookups reuse the location response when it matches the resolved address and otherwise query `ipwho.is` for that address. Location is independent of the IPv4 and IPv6 switches. A VPN or proxy can change the reported results.
 
-Use `--offline` or set `WELCOME_OFFLINE=1` to skip all public lookups and their cached rows, even when a configuration file enables them. `WELCOME_OFFLINE=0` does not override `--offline` or `network.enabled: false`. **Offline output can still contain your username, hostname, and local IP addresses.** Redact them before sharing output.
+Use `--offline` or set `WELCOME_OFFLINE=1` to skip all public lookups and their cached rows, even when a configuration file enables them. `WELCOME_OFFLINE=0` does not override `--offline` or `network.enabled: false`; pass `--online` to opt in for a single run, and `--no-cache` to bypass reading and writing cache files. **Offline output can still contain your username, hostname, and local IP addresses.** Redact them before sharing output.
 
-Successful results are cached for 30 minutes under `$XDG_CACHE_HOME/welcome` or the OS user cache directory (`~/Library/Caches/welcome` on macOS, normally `~/.cache/welcome` on Linux). The default cache directory must belong to the current user and be inaccessible to group and others. If it is unsafe or unavailable, lookups run without that cache. After changing networks, cached results may reflect the previous connection until they expire.
+Successful results are cached for 30 minutes under `$XDG_CACHE_HOME/welcome` or the OS user cache directory (`~/Library/Caches/welcome` on macOS, normally `~/.cache/welcome` on Linux). Cache directories and files must belong to the current user and be inaccessible to group and others. If a cache path is unsafe or unavailable, lookups run without that cache. After changing networks, use `--no-cache` to bypass cached results until they expire.
 
 Each HTTPS request has a two-second timeout. Independent lookups overlap local probes; each provider query waits for its address. Failed lookups leave the rest of the greeting available. For predictable shell startup on unreliable networks, use offline mode.
 
@@ -240,6 +242,7 @@ Each HTTPS request has a two-second timeout. Independent lookups overlap local p
 | `WELCOME_GEO_CACHE` | Override the location cache file only. Use a dedicated path in a private directory. |
 | `COLUMNS` | Override detected terminal width with a positive integer. Width defaults to 80 if detection fails. |
 | `NO_COLOR` | Any nonempty value disables ANSI colors. |
+| `COLORTERM` | Set to `truecolor` or `24bit` to enable 24-bit RGB banner gradients; other color terminals use 256-color gradients. |
 | `LC_ALL`, `LC_TIME`, `LANG` | Select the date locale, in that order. |
 | `WELCOME_UPTIME_SECONDS` | Override reported uptime in seconds for a reproducible display. |
 | `WELCOME_PROC_ROOT`, `WELCOME_SYS_ROOT`, `WELCOME_OS_RELEASE_FILE` | Override Linux probe sources, normally `/proc`, `/sys`, and `/etc/os-release`. |
@@ -274,9 +277,9 @@ Once the matching package is available, run **one** command from the project roo
 
 | System | Install | Remove |
 | --- | --- | --- |
-| Homebrew | `brew install ./dist/welcome--0.1.0.*.bottle.tar.gz` | `brew uninstall welcome` |
-| Debian | `sudo apt install ./dist/welcome_0.1.0-1_$(dpkg --print-architecture).deb` | `sudo apt remove welcome` |
-| Fedora | `sudo dnf install ./dist/welcome-0.1.0-1.$(uname -m).rpm` | `sudo dnf remove welcome` |
+| Homebrew | `brew install ./dist/welcome--0.2.0.*.bottle.tar.gz` | `brew uninstall welcome` |
+| Debian | `sudo apt install ./dist/welcome_0.2.0-1_$(dpkg --print-architecture).deb` | `sudo apt remove welcome` |
+| Fedora | `sudo dnf install ./dist/welcome-0.2.0-1.$(uname -m).rpm` | `sudo dnf remove welcome` |
 
 ## Publish a release
 
@@ -308,4 +311,4 @@ When reporting an issue, include the OS, architecture, terminal, and column coun
 
 ## Licenses
 
-The embedded fonts ship with their [license](fonts/COPYING). Native packages include notices for Go and the bundled dependencies. The project has no separate open-source license for the application code.
+`welcome` is licensed under the [MIT License](LICENSE). The embedded fonts ship with their [license](fonts/COPYING), and native packages include notices for `welcome`, Go, and bundled dependencies.

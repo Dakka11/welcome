@@ -1,18 +1,23 @@
 #!/bin/sh
 set -eu
 
-export VERSION="${VERSION-0.1.0}"
+export VERSION="${VERSION-0.2.0}"
 # VERSION goes into archive names, package metadata and the Homebrew formula.
-case $VERSION in
-    ''|*[!0-9A-Za-z.-]*) echo 'Invalid package version' >&2; exit 1 ;;
-esac
-if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'; then
-    echo 'Expected a version such as 0.1.0 or 0.1.0-rc.1' >&2
-    exit 1
+if [ "${1:-}" = stage ] && [ "$VERSION" = dev ]; then
+    :
+else
+    case $VERSION in
+        ''|*[!0-9A-Za-z.-]*) echo 'Invalid package version' >&2; exit 1 ;;
+    esac
+    if ! printf '%s\n' "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+)*(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'; then
+        echo 'Expected a version such as 0.1.0 or 0.1.0-rc.1' >&2
+        exit 1
+    fi
 fi
 umask 022
 case $1 in
     release|verify|verify-linux)
+        # shellcheck source=packaging/release.sh
         . ./packaging/release.sh
         case $1 in
             verify) verify_assets "${2:-dist}"; exit ;;
@@ -38,14 +43,23 @@ build() {
     # Homebrew stores Go's license at the keg root, above libexec.
     if [ ! -f "$goroot/LICENSE" ]; then goroot=$goroot/..; fi
     {
-        printf 'Embedded fonts\n'
+        printf 'welcome\n'
+        cat LICENSE
+        printf '\nEmbedded fonts\n'
         cat fonts/COPYING
         printf '\nGo\n'
         cat "$goroot/LICENSE"
         while read -r name dir; do
             [ -n "$name" ] || continue
             printf '\n%s\n' "$name"
-            cat "$dir"/LICENSE*
+            found=false
+            for lic in "$dir"/LICENSE* "$dir"/COPYING*; do
+                if [ -f "$lic" ]; then
+                    cat "$lic"
+                    found=true
+                fi
+            done
+            [ "$found" = true ] || { echo "Missing license file in $dir" >&2; exit 1; }
             if [ -f "$dir/NOTICE" ]; then cat "$dir/NOTICE"; fi
         done < "$work/deps"
     } > "$PAYLOAD/THIRD-PARTY-NOTICES"
@@ -74,6 +88,7 @@ linux_packages() {
         GOBIN="$work" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
         nfpm=$work/nfpm
     fi
+    # shellcheck disable=SC2086
     for arch in $arches; do
         build linux "$arch"
         (

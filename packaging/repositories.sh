@@ -2,6 +2,7 @@
 # Run from the checkout with a fresh destination and a dedicated signing keyring.
 set -eu
 : "${VERSION:?Set the stable package version}"
+# shellcheck source=packaging/release.sh
 . ./packaging/release.sh
 packages=$(realpath "$1")
 site=$2
@@ -12,6 +13,7 @@ gpg --batch --list-secret-keys "$key" >/dev/null
 mkdir "$site"
 cp packaging/welcome.asc "$site/"
 printf '%s\n' "$VERSION" > "$site/version.txt"
+# shellcheck disable=SC2086
 for arch in $linux_arches; do
     native=$(native_arch "$arch")
     deb=$(package_name deb "$arch")

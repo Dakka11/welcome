@@ -4,6 +4,7 @@ set -eu
 # brew bottle requires an installed formula. Never replace a user's keg,
 # executable, or tap, and keep temporary formula trust out of their profile.
 work=$1
+: "${VERSION:?}" "${PAYLOAD:?}"
 export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_AUTOREMOVE=1
 export XDG_CONFIG_HOME="$work/config"
 name=local/welcome/welcome
