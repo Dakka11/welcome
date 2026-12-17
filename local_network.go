@@ -43,10 +43,10 @@ func localAddresses(ports networkPorts) []row {
 	ifaces, _ := net.Interfaces()
 	return selectLocalAddresses(ifaces, func(dev net.Interface) ([]net.Addr, error) {
 		return dev.Addrs()
-	}, ports, src)
+	}, ports.primary, ports.medium, src)
 }
 
-func selectLocalAddresses(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr, error), ports networkPorts, src net.IP) []row {
+func selectLocalAddresses(ifaces []net.Interface, addrsOf func(net.Interface) ([]net.Addr, error), primaryName string, mediumOf func(string) string, src net.IP) []row {
 	var c card
 	type link struct{ name, cidr, medium string }
 	var primary, wired, wireless link
@@ -76,8 +76,12 @@ func selectLocalAddresses(ifaces []net.Interface, addrsOf func(net.Interface) ([
 		if selected == nil {
 			continue
 		}
-		current := link{dev.Name, selected.String(), ports.medium(dev.Name)}
-		preferred := dev.Name == ports.primary || (src != nil && selected.IP.Equal(src))
+		var med string
+		if mediumOf != nil {
+			med = mediumOf(dev.Name)
+		}
+		current := link{dev.Name, selected.String(), med}
+		preferred := dev.Name == primaryName || (src != nil && selected.IP.Equal(src))
 		if primary.name == "" || preferred {
 			primary = current
 		}

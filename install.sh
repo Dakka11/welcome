@@ -126,7 +126,9 @@ install_linux() {
     # Build as the invoking user. Only the final package transaction needs root.
     (cd "$work/welcome-main" && GOWORK=off sh packaging/package.sh "$format")
     set -- "$work"/welcome-main/dist/welcome*
-    [ "$#" = 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || fail 'expected one built package'
+    if [ "$#" != 1 ] || [ ! -f "$1" ] || [ -L "$1" ]; then
+        fail 'expected one built package'
+    fi
     case $manager in
         apt-get) set -- apt-get install -y --no-remove --reinstall "$1" ;;
         dnf)

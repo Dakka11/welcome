@@ -265,13 +265,10 @@ func TestSelectLocalAddresses(t *testing.T) {
 		"en1":   {&net.IPNet{IP: net.ParseIP("198.51.100.20"), Mask: net.CIDRMask(24, 32)}},
 		"awdl0": {&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)}}, // link-local ignored
 	}
-	ports := networkPorts{
-		primary: "en5",
-		media:   map[string]string{"en0": ethernet, "en5": ethernet, "en1": wifi},
-	}
+	media := map[string]string{"en0": ethernet, "en5": ethernet, "en1": wifi}
 	rows := selectLocalAddresses(ifaces, func(dev net.Interface) ([]net.Addr, error) {
 		return addrs[dev.Name], nil
-	}, ports, nil)
+	}, "en5", func(name string) string { return media[name] }, nil)
 	if len(rows) != 2 || rows[0].key != "Local IP (Ethernet/en5)" || rows[0].text != "192.0.2.10/24" ||
 		rows[1].key != "Local IP (Wi-Fi/en1)" || rows[1].text != "198.51.100.20/24" {
 		t.Fatalf("unexpected local rows: %+v", rows)
@@ -285,13 +282,13 @@ func TestSelectLocalAddresses(t *testing.T) {
 	}
 	rows = selectLocalAddresses(v6Ifaces, func(net.Interface) ([]net.Addr, error) {
 		return v6Addrs, nil
-	}, networkPorts{}, net.ParseIP("2001:db8::42"))
+	}, "", nil, net.ParseIP("2001:db8::42"))
 	if len(rows) != 1 || rows[0].text != "2001:db8::42/64" {
 		t.Fatalf("IPv6-only host failed: %+v", rows)
 	}
 
 	// No usable interfaces -> Unavailable row.
-	rows = selectLocalAddresses(nil, nil, networkPorts{}, nil)
+	rows = selectLocalAddresses(nil, nil, "", nil, nil)
 	if len(rows) != 1 || rows[0].key != "Local IP" || rows[0].text != unavailable {
 		t.Fatalf("empty local interfaces: %+v", rows)
 	}
